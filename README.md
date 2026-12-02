@@ -71,7 +71,7 @@ Web para persoas usuarias: [lindae-coop.github.io/syncply](https://lindae-coop.g
 Ver [CLAUDE.md](CLAUDE.md) para o contexto e as decisións do proxecto.
 
 **Servidor en produción:** ver [deploy/README.md](deploy/README.md)
-(Caddy + SFTPGo + Syncthing + pairsrv, `pairsrv setup-sftpgo`).
+(Caddy + Syncthing + pairsrv; desde v0.6.0 sen SFTPGo).
 
 ## Contorno de desenvolvemento
 
@@ -90,6 +90,7 @@ make blob U=alice # texto de vinculación dun usuario de proba
 make dist         # paquete de Linux co instalador
 make dist-windows # instalador de Windows (syncply.exe autoinstalable)
 make installtest  # proba o paquete nun Debian con systemd
+make deploytest   # proba deploy/ (HTTPS) e a actualización do servidor desde v0.5.0
 make winvm-install WIN_ISO=... # instala Windows 11 na VM de probas (unha vez)
 make wintest      # proba o instalador de Windows na VM
 make status   # estado de dispositivos, carpetas e conexións

@@ -64,12 +64,11 @@ func Platform() string { return runtime.GOOS + "-" + runtime.GOARCH }
 // fan `make dist`, `make dist-windows` e deploy/Containerfile.pairsrv).
 //
 // Linux: desde v0.5.0 o paquete leva só syncply, con Syncthing dentro
-// (clave linux-amd64-v2). A clave linux-amd64 é a que buscan os clientes
-// anteriores, que esixen syncply-linux-amd64/{syncply,syncthing}: v0.5.0
-// publica ese formato para eles e as seguintes xa non (quitar entón a clave).
+// (clave linux-amd64-v2). A clave linux-amd64 era a dos clientes ata v0.4.1
+// (syncply-linux-amd64/{syncply,syncthing}): só v0.5.0 a publicou, para
+// pasalos ao formato novo; os que a saltasen reinstálanse a man.
 var PackageFiles = map[string]string{
 	"linux-amd64-v2": "syncply-linux-amd64.tar.gz",
-	"linux-amd64":    "syncply-linux-amd64-anterior.tar.gz",
 	"windows-amd64":  "syncply-windows-amd64.exe",
 }
 

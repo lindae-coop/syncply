@@ -7,14 +7,13 @@ ARGS     ?= status
 C        ?= 1
 RUN      := $(COMPOSE) run --rm tools
 
-.PHONY: help up down restart logs proto demo fresh ui web otp blob dist dist-windows installtest updatetest update-key winvm-install wintest winupdatetest status test clean
+.PHONY: help up down restart logs proto demo fresh ui web otp blob dist dist-windows installtest updatetest deploytest update-key winvm-install wintest winupdatetest status test clean
 
 # Paquete de Linux: cliente xenérico, o mesmo para todos os servidores (o
 # servidor indícao o texto de vinculación).
 VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 SYNCTHING_IMAGE := docker.io/syncthing/syncthing:2.1.7
 DIST       := dist/syncply-linux-amd64
-DIST_OLD   := dist/syncply-linux-amd64-anterior.tar.gz
 
 # Windows: syncply.exe autoinstalable con Syncthing dentro. O zip oficial
 # verifícase co SHA-256 publicado en sha256sum.txt.asc da versión.
@@ -35,6 +34,7 @@ help:
 	@echo "make dist-windows - instalador de Windows (dist/syncply-windows-amd64.exe, autoinstalable)"
 	@echo "make installtest - proba o paquete nun Debian con systemd (require make up e SFTPGo preparado)"
 	@echo "make updatetest  - proba a actualización automática do cliente de Linux (v0.0.1 → v0.0.2) nun Debian"
+	@echo "make deploytest  - proba deploy/ en local (HTTPS, *.localhost) e a actualización do servidor desde v0.5.0"
 	@echo "make update-key  - xera a clave do proxecto para asinar as actualizacións (.keys/, unha vez)"
 	@echo "make winvm-install WIN_ISO=... - instala Windows 11 (desatendido) na VM de probas (.winvm)"
 	@echo "make wintest  - proba o instalador de Windows na VM (require make up, SFTPGo preparado e make dist-windows)"
@@ -97,9 +97,7 @@ blob:
 	@$(RUN) go run ./cmd/stproto blob $(U) 2>/dev/null | tail -1
 
 # Linux: syncply autoinstalable con Syncthing dentro (etiqueta
-# embedsyncthing), nun tar para conservar o permiso de execución. v0.5.0
-# publica ademais o formato anterior (syncply-linux-amd64/{syncply,syncthing}),
-# o único que saben instalar os clientes ata v0.4.1 ao actualizarse.
+# embedsyncthing), nun tar para conservar o permiso de execución.
 dist:
 	@mkdir -p dist/linux cmd/syncply/embed/linux
 	podman run --rm --entrypoint cat $(SYNCTHING_IMAGE) /bin/syncthing > dist/linux/syncthing
@@ -110,10 +108,8 @@ dist:
 	    -ldflags "-s -w -X main.version=$(VERSION)" -o dist/linux/syncply ./cmd/syncply'
 	chmod 755 dist/linux/syncply dist/linux/syncthing
 	tar -C dist/linux --owner=0 --group=0 --numeric-owner -czf $(DIST).tar.gz syncply
-	rm -rf $(DIST) && mkdir -p $(DIST) && cp -p dist/linux/syncply dist/linux/syncthing $(DIST)/
-	tar -C dist --owner=0 --group=0 --numeric-owner -czf $(DIST_OLD) syncply-linux-amd64
-	rm -rf $(DIST)
-	@echo "Paquete: $(DIST).tar.gz ($(VERSION)); para os clientes anteriores: $(DIST_OLD)"
+	rm -f dist/syncply-linux-amd64-anterior.tar.gz
+	@echo "Paquete: $(DIST).tar.gz ($(VERSION))"
 
 dist-windows:
 	@mkdir -p dist/cache cmd/syncply/embed/windows
@@ -132,6 +128,9 @@ installtest: dist
 
 updatetest:
 	dev/updatetest.sh
+
+deploytest:
+	dev/deploytest.sh
 
 # Clave privada coa que a CI asina as actualizacións dos clientes (segredo
 # SYNCPLY_UPDATE_KEY). A pública vai en internal/update/keys.go.

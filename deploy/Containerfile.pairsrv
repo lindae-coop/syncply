@@ -53,18 +53,15 @@ RUN go build -trimpath -buildvcs=false -ldflags "-s -w" -o /pairsrv ./cmd/pairsr
 RUN mkdir -p /licenzas && cp LICENSE /licenzas/ \
  && sh packaging/licenzas.sh packaging/pairsrv/LICENZAS.txt ./cmd/pairsrv linux > /licenzas/LICENZAS.txt
 
-# Linux: syncply autoinstalable con Syncthing dentro, nun tar (make dist);
-# en v0.5.0, tamén o formato anterior para os clientes ata v0.4.1.
+# Linux: syncply autoinstalable con Syncthing dentro, nun tar (make dist).
 COPY --from=syncthing /bin/syncthing /out/syncthing
-RUN mkdir -p cmd/syncply/embed/linux /out/linux /out/syncply-linux-amd64 /descargas \
+RUN mkdir -p cmd/syncply/embed/linux /out/linux /descargas \
  && gzip -9 -c /out/syncthing > cmd/syncply/embed/linux/syncthing.gz \
  && sh packaging/licenzas.sh packaging/linux/LICENZAS.txt ./cmd/syncply linux > cmd/syncply/embed/linux/LICENZAS.txt \
  && GOOS=linux GOARCH=amd64 go build -tags embedsyncthing -trimpath -buildvcs=false \
       -ldflags "-s -w -X main.version=$VERSION" -o /out/linux/syncply ./cmd/syncply \
  && chmod 755 /out/linux/syncply /out/syncthing \
- && tar -C /out/linux --owner=0 --group=0 --numeric-owner -czf /descargas/syncply-linux-amd64.tar.gz syncply \
- && cp -p /out/linux/syncply /out/syncthing /out/syncply-linux-amd64/ \
- && tar -C /out --owner=0 --group=0 --numeric-owner -czf /descargas/syncply-linux-amd64-anterior.tar.gz syncply-linux-amd64
+ && tar -C /out/linux --owner=0 --group=0 --numeric-owner -czf /descargas/syncply-linux-amd64.tar.gz syncply
 
 # Windows: syncply.exe autoinstalable con Syncthing dentro (make dist-windows).
 RUN mkdir -p cmd/syncply/embed/windows \
@@ -81,8 +78,7 @@ RUN --mount=type=secret,id=update_key \
       echo "AVISO: sen o segredo update_key: os clientes non se actualizarán desde esta imaxe"; \
     else \
       go run ./cmd/relsign manifest -key /run/secrets/update_key -version "$VERSION" \
-        /descargas/syncply-linux-amd64.tar.gz /descargas/syncply-linux-amd64-anterior.tar.gz \
-        /descargas/syncply-windows-amd64.exe; \
+        /descargas/syncply-linux-amd64.tar.gz /descargas/syncply-windows-amd64.exe; \
     fi
 
 FROM docker.io/library/alpine:3.22

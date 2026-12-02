@@ -1,20 +1,20 @@
 # Servidor Syncply en produción
 
-SFTPGo + Syncthing + pairsrv en contedores, detrás de **Caddy** (HTTPS
+Syncthing + pairsrv en contedores, detrás de **Caddy** (HTTPS
 automático con Let's Encrypt). Funciona con `podman-compose` ou con
 `docker compose` (`make … COMPOSE="docker compose"`).
 
 | Servizo   | Exposto                       | Para que                                            |
 |-----------|-------------------------------|-----------------------------------------------------|
-| caddy     | 80, 443/tcp                   | `https://DOMINIO_SYNCPLY` → pairsrv; `https://DOMINIO_SFTPGO` → SFTPGo |
+| caddy     | 80, 443/tcp                   | `https://DOMINIO_SYNCPLY` e `https://DOMINIO_NUBE` → pairsrv |
 | syncthing | 22000/tcp e 22000/udp         | conexións dos clientes (`tcp://` e `quic://DOMINIO_SYNCPLY:22000`) |
-| sftpgo    | 2022/tcp                      | SFTP                                                |
 | discosrv  | 8443/tcp                      | descubrimento global propio (P2P)                   |
 | relaysrv  | 22067/tcp                     | relay propio, só con token (P2P)                    |
-| pairsrv   | —                             | só a través de Caddy; `:8081` (avisos de SFTPGo) só na rede interna |
+| pairsrv   | —                             | só a través de Caddy: web dos usuarios e ficheiros, panel, descargas e API dos clientes |
+| sftpgo    | —                             | **non arranca** desde v0.6.0: só se conserva para volver á v0.5.x |
 
 A API de Syncthing está só nun **socket Unix** dentro do seu volume, con API
-key. Os tres servizos usan o UID/GID 1000.
+key. Syncthing e pairsrv usan o UID/GID 1000.
 
 ## Requisitos
 
@@ -25,7 +25,7 @@ key. Os tres servizos usan o UID/GID 1000.
   de pairsrv (o segundo era o de SFTPGo: os usuarios seguen entrando no
   enderezo de sempre).
 - Portos abertos no cortalumes: 80/tcp, 443/tcp, 22000/tcp, 22000/udp,
-  2022/tcp, 8443/tcp, 22067/tcp.
+  8443/tcp, 22067/tcp.
 - Con **Podman rootless**:
   - portos baixos: `sudo sysctl net.ipv4.ip_unprivileged_port_start=80`
     (e gardalo en `/etc/sysctl.d/`);
@@ -39,8 +39,10 @@ key. Os tres servizos usan o UID/GID 1000.
 git clone https://github.com/lindae-coop/syncply.git syncply && cd syncply/deploy
 ./init.sh syncply.example.org nube.example.org   # crea .env e pairsrv.json
 make up                       # compila pairsrv cos paquetes do cliente e arranca todo
-make setup-sftpgo             # grupo "syncthing" e aviso de SFTPGo a pairsrv
 ```
+
+Despois, entrar no panel (`https://syncply.example.org/admin/`) co
+administrador de `.env` e crear grupos e usuarios.
 
 A imaxe de pairsrv leva dentro os paquetes do cliente (Linux e Windows,
 compilados en [Containerfile.pairsrv](Containerfile.pairsrv)): os usuarios
@@ -56,8 +58,8 @@ Unha imaxe compilada aquí (`make up`) non o leva (fai falta a clave do
 proxecto): os clientes seguen funcionando pero non se actualizan sós.
 
 `init.sh` xera segredos aleatorios en `.env` (permisos 600), entre eles o
-contrasinal do administrador de SFTPGo. Non sobrescribe ficheiros que xa
-existan. `make setup-sftpgo` pódese repetir: non toca o que xa existe.
+contrasinal do primeiro administrador do panel. Non sobrescribe ficheiros que
+xa existan.
 
 ## Dar de alta usuarios
 
@@ -81,9 +83,9 @@ e os seus equipos.
 
 | Variable                | Uso                                                       |
 |-------------------------|-----------------------------------------------------------|
-| `SFTPGO_ADMIN_USER`, `SFTPGO_ADMIN_PASSWORD` | administrador inicial do panel (e de SFTPGo). Só se usan para **crealo** se aínda non hai ningún |
+| `SFTPGO_ADMIN_USER`, `SFTPGO_ADMIN_PASSWORD` | administrador inicial do panel (o nome vén de cando era o de SFTPGo). Só se usan para **crealo** se aínda non hai ningún |
 | `ST_APIKEY`             | API key do Syncthing do servidor (só a usa pairsrv)       |
-| `PAIRSRV_HOOK_TOKEN`    | aviso de SFTPGo a pairsrv                                 |
+| `PAIRSRV_HOOK_TOKEN`    | aviso de SFTPGo a pairsrv (ata v0.5.x; aínda obrigatorio en compose) |
 | `RELAY_TOKEN`           | acceso ao relay (tamén está en `pairsrv.json`)            |
 
 - **Garda `.env`** nun xestor de contrasinais ou xunto ás copias.
@@ -93,10 +95,6 @@ e os seus equipos.
   existe.
 - **`ST_APIKEY`:** pódese cambiar en `.env` e `make up` (Syncthing e pairsrv
   len o novo valor ao arrancar).
-- **`PAIRSRV_HOOK_TOKEN`:** ao cambialo, hai que cambiar tamén a cabeceira
-  `Authorization` da acción de eventos `pairsrv-sync` na WebAdmin
-  (`make setup-sftpgo` non modifica o que xa existe). Mentres non coincidan,
-  os cambios de usuarios chegan só coa reconciliación periódica (5 min).
 - **`RELAY_TOKEN`:** cambialo obriga a todos os clientes a «Actualizar a
   conexión»: cámbiao en `.env` e en `pairsrv.json` e `make up`.
 
@@ -156,10 +154,10 @@ descubrimento público e conectaron por un relay público.
 
 | Volume          | Contido                                                  |
 |-----------------|----------------------------------------------------------|
-| `data`          | ficheiros dos usuarios                                   |
-| `sftpgo-lib`    | BD de SFTPGo (usuarios, grupos, permisos)                |
+| `data`          | ficheiros dos usuarios (e a papeleira da web, en `.stversions/papeleira` de cada recurso) |
 | `syncthing`     | **identidade do servidor** (certificado = Device ID) e índices |
-| `pairsrv-state` | `syncply.db` (SQLite): equipos vinculados, tokens e segredos dos códigos |
+| `pairsrv-state` | `syncply.db` (SQLite): contas, grupos, recursos, equipos vinculados, tokens e segredos dos códigos |
+| `sftpgo-lib`    | BD de SFTPGo das instalacións que veñen de v0.5.x: só para volver atrás |
 | `discosrv`, `relaysrv` | certificados (Device ID fixados nos clientes)     |
 
 `syncply.db` usa o modo WAL: cópiaa co servizo parado (`podman-compose stop
@@ -176,7 +174,7 @@ clientes rexéitano: todos terían que volver vincular. Garda tamén `.env` e
 
 Por defecto os ficheiros van no volume `data`. Para telos nun directorio do
 equipo (máis doado de copiar ou de poñer noutro disco), cambia en
-`compose.yaml`, nos servizos `sftpgo` e `syncthing`, a liña
+`compose.yaml`, nos servizos `syncthing`, `pairsrv` e `sftpgo`, a liña
 `- data:/srv/sftpgo/data` por:
 
 ```yaml
@@ -191,8 +189,8 @@ sudo chown 1000:1000 /srv/syncply-datos                # Docker ou Podman con ro
 podman unshare chown 1000:1000 /srv/syncply-datos      # Podman rootless (directorio do teu usuario)
 ```
 
-A ruta de dentro (`/srv/sftpgo/data`) non se cambia: é a que gardan SFTPGo e
-Syncthing. Para mover datos existentes, para os servizos (`make down`),
+A ruta de dentro (`/srv/sftpgo/data`) non se cambia: é a que gardan Syncthing
+e as contas. Para mover datos existentes, para os servizos (`make down`),
 copia o contido do volume (`podman volume mount` ou un contedor temporal) e
 arranca de novo.
 
@@ -202,15 +200,53 @@ arranca de novo.
 git pull && cd deploy && make up
 ```
 
-Antes de cambiar a versión de SFTPGo, revisar `internal/sftpgo` (le a súa BD
-directamente).
+### Desde v0.5.x (a v0.6.0 deixa SFTPGo)
+
+Desde v0.6.0 as contas, os grupos e os recursos viven en Syncply e a web de
+ficheiros é a de pairsrv (`/ficheiros/`), nos dous dominios. O mesmo `git
+pull && make up`, sen tocar `.env` nin `pairsrv.json`:
+
+- `make up` para e borra o contedor de SFTPGo (non o volume `sftpgo-lib`).
+- Ao arrancar, pairsrv **importa unha vez** os usuarios, grupos, cartafoles
+  e administradores de SFTPGo (sección `sftpgo` de `pairsrv.json`), cos
+  **mesmos contrasinais**. Os equipos vinculados seguen sincronizando sen
+  volver vincular. O rexistro (`podman-compose logs pairsrv`) di que se
+  importou e avisa do que non se puido importar tal cal (p. ex. recursos só
+  de lectura ou fóra do disco local).
+- Os usuarios entran no enderezo de sempre; as ligazóns vellas do WebClient
+  (`/web/…`) levan á entrada. **Deixan de funcionar:** SFTP (porto 2022: pódese
+  pechar no cortalumes), as ligazóns compartidas de SFTPGo e o 2FA de SFTPGo.
+- Os administradores xestionan as contas no panel (`/admin/`); a WebAdmin de
+  SFTPGo xa non se publica. `make admin-password U=…` cambia o contrasinal
+  dun administrador.
+
+**Volver á v0.5.x** (só se algo vai mal). A v0.6.0 garda o estado en
+`syncply.db` e deixa o `state.json` anterior coma `state.json.migrado`: hai
+que recuperalo antes de arrancar a versión anterior.
+
+```sh
+make down
+podman-compose run --rm --no-deps --entrypoint sh pairsrv -c \
+  'mv /state/state.json.migrado /state/state.json && for f in /state/syncply.db*; do mv "$f" "$f.v0.6"; done'
+git checkout v0.5.0 && make up
+```
+
+SFTPGo arranca coa súa BD tal como estaba. Pérdese o que se cambiase
+despois nas contas (contrasinais, grupos, usuarios) e os equipos vinculados
+despois de actualizar; os ficheiros e os equipos de antes seguen
+funcionando. Ao actualizar outra vez, impórtase todo de novo.
+
+Na stack do hosting (imaxe de ghcr, sen este `Makefile`): parar e borrar o
+servizo `sftpgo`, montar o volume de datos en pairsrv
+(`/srv/sftpgo/data`), levar o dominio da nube a pairsrv e definir
+`PAIRSRV_ADMIN_USER` e `PAIRSRV_ADMIN_PASSWORD`.
 
 ## Estado e logs
 
 ```sh
 make ps                                  # contedores e portos
 make logs                                # todos os servizos
-podman-compose logs -f pairsrv           # un servizo: caddy, sftpgo, syncthing, discosrv, relaysrv, pairsrv
+podman-compose logs -f pairsrv           # un servizo: caddy, syncthing, discosrv, relaysrv, pairsrv
 ```
 
 Ao arrancar, pairsrv escribe as URL de descubrimento e relay que envía aos
@@ -224,14 +260,14 @@ clientes (`P2P: …`).
   `net.ipv4.ip_unprivileged_port_start`. Moitos intentos fallidos esgotan
   o límite de Let's Encrypt durante unha hora.
 - **pairsrv non arranca** (`logs pairsrv`): `web.publicURL` ten que ser
-  `https://`; agarda a Syncthing, a SFTPGo e aos certificados de discosrv e
-  relaysrv ata 2 minutos e despois sae (reinicia só).
-- **A web non acepta o usuario:** o contrasinal compróbase con SFTPGo; o
-  usuario ten que estar activo e, se ten 2FA en SFTPGo, a web pídeo.
-- **O usuario non ve recursos:** grupo primario `syncthing`, almacenamento en
-  disco local e permiso de escritura completo no recurso (só lectura non se
-  ofrece). Os cambios en usuarios e grupos aplícanse en ~1 s; os de
-  cartafoles virtuais (ruta), coa reconciliación (5 min).
+  `https://`; agarda a Syncthing e aos certificados de discosrv e relaysrv
+  ata 2 minutos e despois sae (reinicia só). Nunha instalación que vén de
+  v0.5.x, a primeira vez agarda tamén á BD de SFTPGo para importala.
+- **A web non acepta o usuario:** o usuario ten que estar activo no panel.
+  Despois de varios intentos fallidos, a entrada bloquéase uns minutos.
+- **O usuario non ve recursos:** no panel, ten que estar nun grupo (os
+  usuarios creados no panel non teñen recurso persoal). Os cambios
+  aplícanse aos equipos en ~1 s.
 - **O cliente vincula pero non sincroniza:** o porto 22000 (tcp e udp) ten
   que ser accesible desde fóra (`nc -vz DOMINIO_SYNCPLY 22000` desde outra
   rede); `serverAddresses` de `pairsrv.json` ten que levar o dominio público.
@@ -255,10 +291,13 @@ configuración. Convén revogar antes o equipo desde «Os meus equipos».
 
 ## Probado
 
-Esta pila verificouse en local con dominios `*.localhost` (CA interna de
-Caddy): arranque, API de Syncthing no socket, `setup-sftpgo`, aviso de
-SFTPGo → pairsrv, vinculación dun cliente do paquete de Linux por HTTPS
-(sen `SYNCPLY_DEV`) e sincronización nos dous sentidos. P2P: dous clientes sen
+Esta pila verifícase en local con `make deploytest` (desde a raíz do
+repositorio; dominios `*.internal` coa CA interna de Caddy): unha
+instalación v0.5.0 con SFTPGo e un cliente v0.5.0 vinculado por HTTPS (sen
+`SYNCPLY_DEV`) actualízase co `deploy/` actual e `make up` (importación,
+contrasinais, HTTPS nos dous dominios, web de ficheiros, panel e o cliente
+sincronizando sen tocar nada), e unha instalación nova arranca sen SFTPGo co
+administrador de `.env`. P2P: dous clientes sen
 descubrimento local nin conexión directa posible atopáronse no noso
 descubrimento e conectaron entre eles polo noso relay. **Falta probala nun
 servidor real con Let's Encrypt.**

@@ -1,14 +1,13 @@
-# Servidor syncply para produción: Syncthing + pairsrv detrás de Caddy (SFTPGo
-# queda só para importar as contas das instalacións anteriores; ver
-# PLAN-SEN-SFTPGO.md)
-# (HTTPS con Let's Encrypt), e descubrimento e relay propios para o P2P dos
-# clientes. Ver deploy/README.md.
+# Servidor syncply para produción: Syncthing + pairsrv detrás de Caddy (HTTPS
+# con Let's Encrypt), e descubrimento e relay propios para o P2P dos
+# clientes. SFTPGo queda só para importar as contas das instalacións
+# anteriores (ver PLAN-SEN-SFTPGO.md). Ver deploy/README.md.
 #
 # Segredos e dominios en deploy/.env e configuración de pairsrv en
 # deploy/pairsrv.json: créaos `./init.sh`.
 #
-# Os tres servizos corren co UID/GID 1000, para que SFTPGo e Syncthing poidan
-# escribir os mesmos ficheiros e pairsrv usar o socket da API de Syncthing.
+# Syncthing e pairsrv corren co UID/GID 1000, para que os dous poidan escribir
+# os mesmos ficheiros e pairsrv usar o socket da API de Syncthing.
 name: syncply-server
 
 services:
@@ -24,13 +23,17 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro,z
       - caddy-data:/data
       - caddy-config:/config
-    depends_on: [pairsrv, sftpgo]
+    depends_on: [pairsrv]
     restart: unless-stopped
 
+  # Desde v0.6.0 SFTPGo non arranca (perfil «sftpgo»): pairsrv importa unha
+  # vez a súa BD (volume sftpgo-lib, só lectura) e despois as contas viven en
+  # Syncply. Consérvase para poder volver á v0.5.x (ver README.md,
+  # «Actualizar desde v0.5.x»); desaparecerá na v0.7.0. `make up` para e
+  # borra o contedor das instalacións anteriores.
   sftpgo:
     image: docker.io/drakkan/sftpgo:v2.7.6-alpine
-    ports:
-      - "${SFTP_PORT:-2022}:2022"
+    profiles: ["sftpgo"]
     environment:
       SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
       SFTPGO_DEFAULT_ADMIN_USERNAME: ${SFTPGO_ADMIN_USER:?falta SFTPGO_ADMIN_USER en .env}
@@ -41,7 +44,7 @@ services:
     volumes:
       - sftpgo-lib:/var/lib/sftpgo
       - data:/srv/sftpgo/data
-    restart: unless-stopped
+    restart: "no"
 
   # Syncthing do servidor: a API só nun socket Unix dentro do seu volume (sen
   # porto TCP), con API key. Os usuarios gárdanse en /srv/sftpgo/data, a
@@ -61,15 +64,14 @@ services:
       STNODEFAULTFOLDER: "1"
     # O contedor arranca como root e a entrada da imaxe baixa ao UID 1000.
     # Antes, o directorio de datos pásase a 1000 (só a raíz, non recursivo):
-    # un volume novo pode quedar de root e entón SFTPGo non pode crear os
-    # directorios dos usuarios.
+    # un volume novo pode quedar de root e entón nin Syncthing nin pairsrv
+    # poden crear os directorios dos recursos.
     entrypoint: ["/bin/sh", "-c", "chown 1000:1000 /srv/sftpgo/data && exec /bin/entrypoint.sh /bin/syncthing"]
     healthcheck:
       disable: true # o da imaxe consulta o porto 8384, que aquí non existe
     volumes:
       - syncthing:/var/syncthing
       - data:/srv/sftpgo/data
-    depends_on: [sftpgo] # crea primeiro o volume data co dono de SFTPGo
     restart: unless-stopped
 
   # Descubrimento global propio para o P2P: os clientes anuncian aquí os
@@ -126,7 +128,7 @@ services:
       - syncthing:/st:ro
       - discosrv:/discosrv:ro
       - relaysrv:/relaysrv:ro
-    depends_on: [sftpgo, syncthing, discosrv, relaysrv]
+    depends_on: [syncthing, discosrv, relaysrv]
     restart: unless-stopped
 
 volumes:

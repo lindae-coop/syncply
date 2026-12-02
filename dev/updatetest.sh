@@ -1,18 +1,17 @@
 #!/bin/sh
 # Proba as actualizacións automáticas do cliente de Linux nun Debian 13 con
-# systemd (a mesma imaxe que installtest), incluída a migración ao paquete
-# dun só ficheiro:
-#   instalar v0.0.1 (código de v0.4.1 con install.sh: o formato anterior) →
-#   vincular como alice e aceptar /comun → o servidor publica v0.0.2 →
-#   `syncply update` instala o paquete anterior (clave linux-amd64) → o servizo
-#   volve con v0.0.2 (mesmo PID, mesma vinculación) e instala o seu Syncthing
-#   embebido → o servidor publica v0.0.3 → `syncply update` instala o paquete
-#   novo (clave linux-amd64-v2, só syncply) → segue sincronizando →
-#   manifesto manipulado rexeitado.
+# systemd (a mesma imaxe que installtest):
+#   instalar v0.0.1 (código de v0.5.0, a primeira co paquete dun só ficheiro)
+#   → vincular como alice e aceptar /comun → o servidor publica v0.0.2 (o
+#   código actual) → `syncply update` → o servizo volve con v0.0.2 (mesmo
+#   PID, mesma vinculación) e segue sincronizando → manifesto manipulado
+#   rexeitado.
+# Os clientes ata v0.4.1 (clave linux-amd64, paquete con install.sh) só se
+# podían actualizar co paquete anterior que publicou v0.5.0.
 # Asina cunha clave de desenvolvemento (.dev/update-dev.key), que o cliente só
 # acepta con SYNCPLY_DEV=1 e SYNCPLY_UPDATE_PUBKEY.
 # Require `make up` (con SFTPGo preparado: make demo ou make fresh). Deixa en
-# dist/ os paquetes de Linux v0.0.3 (sen manifesto).
+# dist/ o paquete de Linux v0.0.2 (sen manifesto).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,10 +19,9 @@ img=localhost/syncply-installtest:latest
 name=syncply-updatetest
 key=.dev/update-dev.key
 tar=dist/syncply-linux-amd64.tar.gz
-legacy=dist/syncply-linux-amd64-anterior.tar.gz
 work=.dev/updatetest
 old=$work/syncply-v0.0.1.tar.gz
-oldtag=v0.4.1 # última versión co instalador install.sh
+oldtag=v0.5.0
 
 ok() { printf '  OK  %s\n' "$*"; }
 fail() { printf 'ERRO: %s\n' "$*" >&2; exit 1; }
@@ -32,7 +30,9 @@ tools() { podman-compose run --rm tools "$@" 2>/dev/null; }
 relsign() { tools go run ./cmd/relsign "$@"; }
 publish() { # versión: constrúe e asina os paquetes de Linux
 	make -s dist VERSION="$1" >/dev/null 2>&1 || fail "make dist $1"
-	relsign manifest -key "$key" -version "$1" "$tar" "$legacy" >/dev/null || fail "non se puido asinar $1"
+	relsign manifest -key "$key" -version "$1" "$tar" >/dev/null || fail "non se puido asinar $1"
+	grep -q '"linux-amd64"' dist/update.json && fail "o manifesto aínda leva o paquete anterior (linux-amd64)"
+	return 0
 }
 cleanup() {
 	podman rm -f -t 2 "$name" >/dev/null 2>&1 || true
@@ -70,19 +70,19 @@ check_sync() { # versión
 
 cleanup
 trap cleanup EXIT
-echo "### Paquetes v0.0.1 (instalado, formato anterior) e v0.0.2 (publicado no servidor)"
+echo "### Paquetes v0.0.1 (instalado, código de $oldtag) e v0.0.2 (publicado no servidor)"
 [ -f "$key" ] || relsign keygen -out "$key" >/dev/null
 pub=$(relsign pubkey -key "$key" | tail -1)
 rm -rf "$work/src" "$work/pkg"
-mkdir -p "$work/src" "$work/pkg/syncply-linux-amd64"
+mkdir -p "$work/src/cmd/syncply/embed/linux" "$work/pkg"
 git archive "$oldtag" | tar -x -C "$work/src"
-tools sh -c "cd $work/src && GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w -X main.version=v0.0.1' \
-	-o ../pkg/syncply-linux-amd64/syncply ./cmd/syncply" || fail "non se puido compilar $oldtag"
-podman run --rm --entrypoint cat docker.io/syncthing/syncthing:2.1.7 /bin/syncthing >"$work/pkg/syncply-linux-amd64/syncthing"
-cp "$work/src/packaging/linux/install.sh" "$work/pkg/syncply-linux-amd64/"
-chmod 755 "$work/pkg/syncply-linux-amd64/"*
-tar -C "$work/pkg" -czf "$old" syncply-linux-amd64
-ok "v0.0.1 compilado desde $oldtag (install.sh)"
+podman run --rm --entrypoint cat docker.io/syncthing/syncthing:2.1.7 /bin/syncthing | gzip -9 >"$work/src/cmd/syncply/embed/linux/syncthing.gz"
+cp "$work/src/packaging/linux/LICENZAS.txt" "$work/src/cmd/syncply/embed/linux/"
+tools sh -c "cd $work/src && GOOS=linux GOARCH=amd64 go build -tags embedsyncthing -trimpath \
+	-ldflags '-s -w -X main.version=v0.0.1' -o ../pkg/syncply ./cmd/syncply" || fail "non se puido compilar $oldtag"
+chmod 755 "$work/pkg/syncply"
+tar -C "$work/pkg" -czf "$old" syncply
+ok "v0.0.1 compilado desde $oldtag (paquete dun só ficheiro)"
 publish v0.0.2
 ok "dist/update.json asinado (v0.0.2)"
 
@@ -98,7 +98,7 @@ echo "### Instalar v0.0.1, vincular como alice e aceptar /comun"
 as_ana "$name" env PUB="$pub" sh -c 'mkdir -p ~/.config/systemd/user/syncply.service.d &&
 	printf "[Service]\nEnvironment=SYNCPLY_DEV=1\nEnvironment=SYNCPLY_UPDATE_PUBKEY=%s\n" "$PUB" \
 	>~/.config/systemd/user/syncply.service.d/dev.conf'
-as_ana "$name" sh -c 'tar xzf /tmp/syncply.tar.gz && syncply-linux-amd64/install.sh --no-open' >/dev/null
+as_ana "$name" sh -c 'mkdir pkg && tar xzf /tmp/syncply.tar.gz -C pkg && pkg/syncply' >/dev/null
 bin=/home/ana/.local/share/syncply/bin
 [ "$(as_ana "$name" $bin/syncply version)" = "syncply v0.0.1" ] || fail "non é v0.0.1"
 blob=$(make -s blob U=alice)
@@ -119,32 +119,21 @@ curl -s -b /tmp/j "$B/devices" | grep -q "Syncply <strong>v0.0.1</strong>" || { 
 ok "v0.0.1 vinculado e sincronizando /comun"
 pid=$(as_ana "$name" systemctl --user show -p MainPID --value syncply.service)
 
-echo "### Actualizar v0.0.1 → v0.0.2 (paquete no formato anterior)"
+echo "### Actualizar v0.0.1 → v0.0.2"
+tar tzf "$tar" | grep -qx syncply || fail "o paquete non leva syncply na raíz"
 out=$(as_ana "$name" $bin/syncply update 2>&1) || fail "syncply update: $out"
 case "$out" in *"Instalando a versión v0.0.2"*) ok "$out" ;; *) fail "resposta inesperada: $out" ;; esac
 wait_version v0.0.2
-as_ana "$name" sh -c "journalctl --user -u syncply -o cat | grep -q 'instalado o Syncthing embebido'" ||
-	fail "v0.0.2 non instalou o seu Syncthing embebido"
-as_ana "$name" test -f $bin/.syncthing.sha256 || fail "sen marca do Syncthing embebido"
-ok "daemon v0.0.2 co mesmo PID ($pid), co seu Syncthing embebido instalado"
+as_ana "$name" sh -c "journalctl --user -u syncply -o cat | grep 'actualización: v0.0.1 → v0.0.2' | grep -q 'syncply-linux-amd64.tar.gz'" ||
+	fail "v0.0.1 non usou o paquete dun só ficheiro"
+ok "daemon v0.0.2 co mesmo PID ($pid)"
 check_sync v0.0.2
 
-echo "### Actualizar v0.0.2 → v0.0.3 (paquete novo: só syncply)"
-publish v0.0.3
-tar tzf "$tar" | grep -qx syncply || fail "o paquete novo non leva syncply na raíz"
 out=$(as_ana "$name" $bin/syncply update 2>&1) || fail "syncply update: $out"
-case "$out" in *"Instalando a versión v0.0.3"*) ok "$out" ;; *) fail "resposta inesperada: $out" ;; esac
-wait_version v0.0.3
-as_ana "$name" sh -c "journalctl --user -u syncply -o cat | grep 'actualización: v0.0.2 → v0.0.3' | grep -q 'syncply-linux-amd64.tar.gz'" ||
-	fail "v0.0.2 non usou o paquete novo"
-ok "daemon v0.0.3 co mesmo PID ($pid) desde o paquete dun só ficheiro"
-check_sync v0.0.3
-
-out=$(as_ana "$name" $bin/syncply update 2>&1) || fail "syncply update: $out"
-case "$out" in *"última versión (v0.0.3)"*) ok "$out" ;; *) fail "resposta inesperada: $out" ;; esac
+case "$out" in *"última versión (v0.0.2)"*) ok "$out" ;; *) fail "resposta inesperada: $out" ;; esac
 
 echo "### Rexeitar un manifesto manipulado"
-sed -i 's/"v0.0.3"/"v0.0.4"/' dist/update.json
+sed -i 's/"v0.0.2"/"v0.0.3"/' dist/update.json
 out=$(as_ana "$name" $bin/syncply update 2>&1) && fail "aceptou un manifesto manipulado: $out"
 case "$out" in *sinatura*) ok "rexeitado: $out" ;; *) fail "erro inesperado: $out" ;; esac
 

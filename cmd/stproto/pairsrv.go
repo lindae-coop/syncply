@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,7 +24,10 @@ import (
 	"github.com/lindae-coop/syncply/internal/pairing"
 )
 
-const pairsrvURL = "http://pairsrv:8080"
+// pairsrvURL é a web de pairsrv. PAIRSRV_URL cámbiaa: make deploytest usa
+// https://syncply.localhost (sen SYNCPLY_DEV as cookies son Secure e non se
+// envían por http).
+var pairsrvURL = cmp.Or(os.Getenv("PAIRSRV_URL"), "http://pairsrv:8080")
 
 type apiError struct {
 	Code int
@@ -120,12 +124,26 @@ func devPage(ctx context.Context, user string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("web de pairsrv: HTTP %d para %s", resp.StatusCode, user)
 	}
-	// O código está en /vincular (a raíz leva aos ficheiros).
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, pairsrvURL+"/vincular", nil)
+	// O código está en /vincular (a raíz leva aos ficheiros); ata v0.5.x,
+	// na raíz (make deploytest le tamén un servidor v0.5.0).
+	b, err := devGet(ctx, hc, "/vincular")
+	if isStatus(err, http.StatusNotFound) {
+		b, err = devGet(ctx, hc, "/")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w para %s", err, user)
+	}
+	return b, nil
+}
+
+// devGet le unha páxina da web de pairsrv coa sesión de hc. Erro se non é
+// un 200 ou se redirixe a outra páxina.
+func devGet(ctx context.Context, hc *http.Client, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pairsrvURL+path, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err = hc.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +152,8 @@ func devPage(ctx context.Context, user string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/vincular" {
-		return nil, fmt.Errorf("web de pairsrv: HTTP %d en %s para %s", resp.StatusCode, resp.Request.URL.Path, user)
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != path {
+		return nil, &apiError{Code: resp.StatusCode, Msg: "web de pairsrv en " + resp.Request.URL.Path}
 	}
 	return b, nil
 }

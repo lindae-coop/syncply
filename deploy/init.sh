@@ -5,9 +5,13 @@
 #   ./init.sh syncply.example.org nube.example.org
 #
 # O primeiro dominio é o da vinculación (vai nos textos de vinculación) e o
-# do Syncthing do servidor (porto 22000); o segundo, o da nube (antes, a web
-# de SFTPGo; desde v0.6.0 serve tamén pairsrv). Os dous teñen que apuntar a
-# este equipo antes de arrancar (Caddy pide os certificados ao arrancar).
+# do Syncthing do servidor (porto 22000); o segundo, o da nube. Os dous serven
+# a mesma web e teñen que apuntar a este equipo antes de arrancar (Caddy pide
+# os certificados ao arrancar).
+#
+# Sen sección "sftpgo" en pairsrv.json: unha instalación nova non importa
+# nada. As que veñen de v0.5.x conservan o seu pairsrv.json (con "sftpgo"),
+# e pairsrv importa as contas de SFTPGo unha vez.
 set -eu
 cd "$(dirname "$0")"
 
@@ -43,7 +47,7 @@ PAIRSRV_HOOK_TOKEN=$(rnd)
 RELAY_TOKEN=$relay_token
 ENV
 	umask 022
-	echo "creado .env (o contrasinal de admin de SFTPGo está aí)"
+	echo "creado .env (o contrasinal do administrador do panel está aí)"
 fi
 
 if [ -e pairsrv.json ]; then
@@ -71,13 +75,8 @@ else
     "crashReportingEnabled": false,
     "autoUpgradeIntervalH": 0
   },
-  "sftpgo": {
-    "db": "/sftpgo/sftpgo.db",
-    "apiURL": "http://sftpgo:8080"
-  },
   "web": {
     "publicURL": "https://$syncply",
-    "filesURL": "https://$sftp/web/client",
     "downloads": [
       {"label": "Linux (x86-64)", "url": "/descargas/syncply-linux-amd64.tar.gz"},
       {"label": "Windows (x86-64, en probas)", "url": "/descargas/syncply-windows-amd64.exe"}
