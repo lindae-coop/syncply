@@ -19,5 +19,13 @@ Esta imaxe inclúe:
   a ligazón «Código fonte» do pé das webs (internal/pairing/templates/base.html)
   para que apunte a el.
 
+- SFTPGo (https://github.com/drakkan/sftpgo): non vai nesta imaxe, pero
+  pairsrv configúrao pola súa API (usuarios, grupos, contrasinais). O seu
+  NOTICE (termos adicionais da AGPL, sección 7) obriga a quen o ofreza pola
+  rede así a atribuír o proxecto SFTPGo, a non dar a entender que o avala e
+  a ligar ao código fonte da versión usada. O pé das webs de pairsrv faino
+  coa versión pairing.SFTPGoVersion: se usas outra versión de SFTPGo,
+  cambia a constante (internal/pairing/web.go).
+
 - Alpine Linux (imaxe base): os paquetes levan as súas licenzas
   (apk info -L, /usr/share/licenses).

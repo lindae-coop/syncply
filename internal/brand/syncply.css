@@ -282,3 +282,14 @@ form.escoller { border-top: var(--borde-fino); padding-top: .8rem; margin-top: .
   button, a.boton, a.icona, details.accion > summary { transition: none; }
   .bar > div { animation: none; }
 }
+
+/* Web de ficheiros (pairsrv /ficheiros/): ruta e lista de elementos. */
+nav.ruta { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: 0 0 .8rem; font-weight: 700; }
+nav.ruta a { margin: 0; }
+nav.ruta .sep { color: var(--apagado); }
+.entrada.con-accions > .datos { flex-basis: 10rem; }
+.entrada .name { display: inline-flex; align-items: center; gap: .45rem; word-break: break-word; }
+.entrada .name svg { width: 1.2rem; height: 1.2rem; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+input[type=file] { font: inherit; margin: .3rem 0; width: 100%; }
+details.accion[open] { min-width: 0; } /* que un contido ancho non o saque da tarxeta */

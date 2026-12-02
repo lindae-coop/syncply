@@ -1,4 +1,6 @@
-# Servidor syncply para produción: SFTPGo + Syncthing + pairsrv detrás de Caddy
+# Servidor syncply para produción: Syncthing + pairsrv detrás de Caddy (SFTPGo
+# queda só para importar as contas das instalacións anteriores; ver
+# PLAN-SEN-SFTPGO.md)
 # (HTTPS con Let's Encrypt), e descubrimento e relay propios para o P2P dos
 # clientes. Ver deploy/README.md.
 #
@@ -111,13 +113,16 @@ services:
       ST_URL: unix:///st/gui.sock
       ST_APIKEY: ${ST_APIKEY}
       PAIRSRV_HOOK_TOKEN: ${PAIRSRV_HOOK_TOKEN:?falta PAIRSRV_HOOK_TOKEN en .env}
-      # Ligazón «Os meus ficheiros» se pairsrv.json non ten web.filesURL
-      # (instalacións anteriores a esa opción).
-      SYNCPLY_FILES_URL: https://${SFTPGO_DOMAIN}/web/client
+      # Administrador inicial do panel se aínda non hai ningún (instalación
+      # nova). Nas que veñen de SFTPGo impórtase o seu e isto non fai nada.
+      PAIRSRV_ADMIN_USER: ${SFTPGO_ADMIN_USER:?falta SFTPGO_ADMIN_USER en .env}
+      PAIRSRV_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?falta SFTPGO_ADMIN_PASSWORD en .env}
     volumes:
       - ./pairsrv.json:/etc/pairsrv.json:ro,z
       - pairsrv-state:/state
       - sftpgo-lib:/sftpgo:ro
+      # Web de ficheiros: o disco dos recursos, na mesma ruta ca Syncthing.
+      - data:/srv/sftpgo/data
       - syncthing:/st:ro
       - discosrv:/discosrv:ro
       - relaysrv:/relaysrv:ro

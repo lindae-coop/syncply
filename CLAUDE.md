@@ -33,6 +33,12 @@ Prototipo con **Syncthing como proceso separado** controlado pola súa REST API 
 
 Licenzas: Syncthing é MPL-2.0 e SFTPGo é AGPL-3.0. **Decidido (2026-11-27): Syncply é AGPL-3.0-or-later**, copyright Lindæ S. Coop. Galega (`LICENSE`, sección «Licenza» do README). `packaging/licenzas.sh` xera ao compilar o `LICENZAS.txt` de cada binario (cabeceira + licenzas das dependencias segundo `go list -deps` + AGPL); úsano o Makefile e o Containerfile. Os pés das webs de pairsrv e do cliente levan o aviso de licenza e a ligazón ao código (AGPL §5d e §13). Aviso legal da web pública: `docs/legal.html`.
 
+**Licenzas de terceiros: requisitos e límites (verificado no código de SFTPGo v2.7.6, 2026-12-02):**
+- **NOTICE de SFTPGo** (termos adicionais AGPL §7): quen ofreza SFTPGo pola rede configurándoo desde unha interface propia (é o caso de pairsrv: `/admin/` e comprobación de contrasinais pola API) ten que atribuír claramente o proxecto, non dar a entender aval nin relación, e ligar ao código fonte da versión de SFTPGo usada. Feito no pé das webs de pairsrv (bloque `pe_extra` en `internal/pairing/templates/pe.html`, sobre o deseño común de `internal/webcore/templates/base.html`) coa constante `pairing.SFTPGoVersion` (proba `TestWebSFTPGoAttribution`): **cambiala ao cambiar a versión de SFTPGo**. A web do cliente non o precisa (non fala con SFTPGo).
+- **Tema do WebAdmin/WebClient** (KeenThemes: HTML, CSS, JS, iconas `ki-*`): **propietario**, só se pode usar dentro do produto SFTPGo; as súas interfaces non se poden usar en obras derivadas sen permiso explícito do equipo de SFTPGo (sección «License» do README de SFTPGo). **Non copiar nada del** ás webs de Syncply (pairsrv, panel, cliente), que usan `internal/brand`. Afecta tamén ao fork: ver «Licenzas» en [PLAN-SFTPGO.md](PLAN-SFTPGO.md).
+- SFTPGo é **AGPL-3.0-only**: o fork non pode pasar a «or later»; o noso código (or-later) pódese importar nel. Syncthing (MPL-2.0, sen aviso de incompatibilidade) pódese combinar con AGPL se un día se embebe como biblioteca.
+- Os binarios do cliente levan Syncthing sen modificar e a súa licenza e ligazón ao código en `LICENZAS.txt` (MPL §3.2).
+
 ### Interface de Syncthing
 - A API REST e a UI web comparten o listener `gui`: `gui.enabled=false` quita ambas. Non serve para o enfoque por API.
 - Opcións: ligar o GUI a un **socket Unix** (`unix:///.../syncthing.sock`) ou a `127.0.0.1`, **API key obrigatoria**, non expor o porto (8384), non usar `insecureAdminAccess`. Opcionalmente compilar con `-tags noassets` (verificar que segue vixente).
@@ -79,7 +85,7 @@ Hai instancias en produción (decisión do usuario, 2026-11-21): **cada versión
 
 - Todo en **Podman rootless** + `podman-compose` + `make`; non instalar nada máis no equipo (nin Go nin Syncthing). Ver [README.md](README.md).
 - Versións fixadas: Syncthing **2.1.7** (`docker.io/syncthing/syncthing:2.1.7`), SFTPGo **2.7.6** (`docker.io/drakkan/sftpgo:v2.7.6-alpine`, BD SQLite, esquema v33), Go **1.27.4** (contedor `tools`).
-- **pairsrv le directamente a BD de SFTPGo** (usuarios, grupos, cartafoles e permisos), reproducindo a súa lóxica en `internal/sftpgo`. Decisión do usuario: o acoplamento non preocupa porque o obxectivo final é integrar o código en SFTPGo. Revisar `internal/sftpgo` ao cambiar de versión de SFTPGo.
+- **Desde o paso 3 de [PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md), as contas viven en pairsrv** (`internal/accounts`, BD `syncply.db` con migracións en `internal/store/migrations`). A BD de SFTPGo só se le **unha vez** para importala (`internal/sftpgo/export.go`; ver o plan). Antes: **pairsrv lía directamente a BD de SFTPGo** (usuarios, grupos, cartafoles e permisos), reproducindo a súa lóxica en `internal/sftpgo`. Decisión do usuario: o acoplamento non preocupa porque o obxectivo final é integrar o código en SFTPGo. Revisar `internal/sftpgo` ao cambiar de versión de SFTPGo.
 - Recursos ofrecidos: directorio persoal e cartafoles virtuais en disco local con **permiso de escritura completo** (ver README).
 - API de Syncthing só na rede interna dos contedores, sen portos publicados, con API key.
 
@@ -111,7 +117,8 @@ Hai instancias en produción (decisión do usuario, 2026-11-21): **cada versión
 3. Deseñar o modelo de datos do servidor (usuarios, dispositivos, carpetas, permisos) e a súa tradución á configuración de Syncthing.
 4. Listar os endpoints REST de Syncthing necesarios.
 5. Decidir despois se se fusiona o núcleo en SFTPGo ou se mantén o proceso separado.
-6. Integración en SFTPGo, fase 1 (fork de 2.7.6, Syncthing como proceso supervisado, estado en táboas propias `syncply_*`, un nodo; varios nodos máis adiante): ver [PLAN-SFTPGO.md](PLAN-SFTPGO.md). Os plugins de SFTPGo (notifier, auth, kms, eventsearcher, ipfilter) non poden engadir páxinas nin filtrar ficheiros, por iso fai falta o fork.
+6. **Decisión (2026-12-02): substituír SFTPGo por pairsrv** — **feitos os pasos 1–6; seguinte, o 7 (ver «Onde o deixamos» en [PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md))** (contas, grupos, recursos e web de ficheiros propios; arquitectura pensada para ampliacións; miniaturas, previsualización, editor de texto e ligazóns públicas con caducidade avaliadas): ver [PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md). Substitúe o fork; o que segue é historia.
+7. ~~Integración en SFTPGo, fase 1~~ (descartado) (fork de 2.7.6, Syncthing como proceso supervisado, estado en táboas propias `syncply_*`, un nodo; varios nodos máis adiante): ver [PLAN-SFTPGO.md](PLAN-SFTPGO.md). Os plugins de SFTPGo (notifier, auth, kms, eventsearcher, ipfilter) non poden engadir páxinas nin filtrar ficheiros, por iso fai falta o fork.
 
 ## Despregamento de produción (`deploy/` verificado en local; stack do hosting verificado no servidor real)
 
@@ -129,11 +136,12 @@ Hai instancias en produción (decisión do usuario, 2026-11-21): **cada versión
 
 ## Web de pairsrv: código de vinculación (verificado con `make demo`)
 
+- **Desde o paso 6 de PLAN-SEN-SFTPGO.md:** `/` é a entrada (con sesión → `/ficheiros/`), o código está en `/vincular` e os recursos e equipos en `/equipos`; os dous dominios do despregamento serven pairsrv. O que segue describe a web anterior.
 - Na raíz de pairsrv o usuario entra co usuario e contrasinal de SFTPGo (comprobados coa API de SFTPGo) e ve o **código de vinculación** cun contador (barra CSS + recarga automática), o texto de vinculación, a descarga do cliente, os recursos ofrecidos e os seus equipos (N de máximo).
 - O código é un TOTP (SHA1, 6 díxitos, 30 s, ±1 paso) cun **segredo por usuario xerado por pairsrv** e gardado no seu estado; créase a primeira vez que se mostra. Se o código actual xa se usou, a web mostra o do seguinte paso (xa aceptado), así que sempre mostra un código válido.
 - **Revogar desde a web de pairsrv** (pedido polo usuario): botón «Revogar…» en cada equipo → páxina de confirmación (sen `meta refresh`) → `Service.RevokeByUser` (sen OTP: a sesión xa vén do contrasinal de SFTPGo). Verificado en `make up`: o servidor corta a conexión ao momento e os outros equipos quitan o par introducido.
 - O mesmo código serve para vincular e para revogar desde o cliente.
-- Ligazón **«Os meus ficheiros»** ao WebClient de SFTPGo (pedido polo usuario): `web.filesURL` ou, se falta, `SYNCPLY_FILES_URL` (migración: `deploy/compose.yaml` constrúea con `SFTPGO_DOMAIN`; o stack do hosting ten que definila ou engadir `web.filesURL`). En desenvolvemento SFTPGo publícase en `127.0.0.1:8091`. Os usuarios xa non necesitan activar o 2FA de SFTPGo; se o teñen, a web pídeo para entrar.
+- **Desde o paso 5 de PLAN-SEN-SFTPGO.md, «Os meus ficheiros» leva á web de ficheiros propia (`/ficheiros/`, `internal/webfiles` + `internal/files`; pairsrv monta `/srv/sftpgo/data`).** Antes: ligazón **«Os meus ficheiros»** ao WebClient de SFTPGo (pedido polo usuario): `web.filesURL` ou, se falta, `SYNCPLY_FILES_URL` (migración: `deploy/compose.yaml` constrúea con `SFTPGO_DOMAIN`; o stack do hosting ten que definila ou engadir `web.filesURL`). En desenvolvemento SFTPGo publícase en `127.0.0.1:8091`. Os usuarios xa non necesitan activar o 2FA de SFTPGo; se o teñen, a web pídeo para entrar.
 - En desenvolvemento: `make web` (`127.0.0.1:8090`); `make otp U=alice` e `make blob U=alice` entran na web co contrasinal de proba e devolven o mesmo código e texto.
 
 ## Panel de administración de pairsrv (`/admin/`, verificado contra SFTPGo 2.7.6)

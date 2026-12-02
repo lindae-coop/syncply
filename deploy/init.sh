@@ -2,16 +2,17 @@
 # Prepara o servidor: crea .env (segredos aleatorios e dominios) e
 # pairsrv.json. Non sobrescribe ficheiros existentes.
 #
-#   ./init.sh nube.example.org sftp.example.org
+#   ./init.sh syncply.example.org nube.example.org
 #
-# O primeiro dominio é o da web de pairsrv e o do Syncthing do servidor
-# (porto 22000); o segundo, o da web de SFTPGo. Os dous teñen que apuntar a
+# O primeiro dominio é o da vinculación (vai nos textos de vinculación) e o
+# do Syncthing do servidor (porto 22000); o segundo, o da nube (antes, a web
+# de SFTPGo; desde v0.6.0 serve tamén pairsrv). Os dous teñen que apuntar a
 # este equipo antes de arrancar (Caddy pide os certificados ao arrancar).
 set -eu
 cd "$(dirname "$0")"
 
 if [ $# -ne 2 ]; then
-	echo "uso: $0 DOMINIO_SYNCPLY DOMINIO_SFTPGO" >&2
+	echo "uso: $0 DOMINIO_SYNCPLY DOMINIO_NUBE" >&2
 	exit 2
 fi
 syncply=$1 sftp=$2

@@ -19,9 +19,11 @@ key. Os tres servizos usan o UID/GID 1000.
 ## Requisitos
 
 - Un servidor Linux con `podman` + `podman-compose` (ou Docker).
-- Dous nomes DNS apuntando a el (p. ex. `nube.example.org` e
-  `sftp.example.org`) **antes de arrancar**: Caddy pide os certificados ao
-  arrancar.
+- Dous nomes DNS apuntando a el (p. ex. `syncply.example.org` para a
+  vinculación e `nube.example.org` para a nube) **antes de arrancar**: Caddy
+  pide os certificados ao arrancar. Desde v0.6.0 os dous serven a mesma web
+  de pairsrv (o segundo era o de SFTPGo: os usuarios seguen entrando no
+  enderezo de sempre).
 - Portos abertos no cortalumes: 80/tcp, 443/tcp, 22000/tcp, 22000/udp,
   2022/tcp, 8443/tcp, 22067/tcp.
 - Con **Podman rootless**:
@@ -35,7 +37,7 @@ key. Os tres servizos usan o UID/GID 1000.
 
 ```sh
 git clone https://github.com/lindae-coop/syncply.git syncply && cd syncply/deploy
-./init.sh nube.example.org sftp.example.org   # crea .env e pairsrv.json
+./init.sh syncply.example.org nube.example.org   # crea .env e pairsrv.json
 make up                       # compila pairsrv cos paquetes do cliente e arranca todo
 make setup-sftpgo             # grupo "syncthing" e aviso de SFTPGo a pairsrv
 ```
@@ -59,41 +61,36 @@ existan. `make setup-sftpgo` pódese repetir: non toca o que xa existe.
 
 ## Dar de alta usuarios
 
-O máis doado: o **panel de administración** de pairsrv,
-`https://DOMINIO_SYNCPLY/admin/` (credenciais dun administrador de SFTPGo,
-p. ex. `admin` co contrasinal de `.env`). Crea usuarios sen carpeta
-persoal, grupos cun recurso compartido cada un (en
-`/srv/sftpgo/data/grupos/<grupo>`) e decide quen está en cada grupo. Ver o
-README principal (§ Panel de administración); desactívase con
-`"admin": {"disabled": true}` en `pairsrv.json`.
+No **panel de administración**, `https://DOMINIO/admin/` (calquera dos dous
+dominios). O primeiro administrador é o de `.env` (`SFTPGO_ADMIN_USER` e
+`SFTPGO_ADMIN_PASSWORD`): créase ao arrancar se aínda non hai ningún. Nas
+instalacións que viñan de SFTPGo impórtanse os seus administradores,
+usuarios, grupos e recursos ao arrancar a v0.6.0 (ver
+[PLAN-SEN-SFTPGO.md](../PLAN-SEN-SFTPGO.md)), cos mesmos contrasinais.
 
-Tamén se pode facer a man en `https://DOMINIO_SFTPGO/web/admin`:
+O panel crea usuarios, grupos cun recurso compartido cada un (en
+`/srv/sftpgo/data/grupos/<grupo>`), decide quen está en cada grupo e
+desactiva usuarios. Desactívase con `"admin": {"disabled": true}` en
+`pairsrv.json`.
 
-1. Usuario con almacenamento **disco local**.
-2. **Grupo primario `syncthing`** (oculta en SFTPGo os ficheiros internos de
-   Syncthing). Os grupos de recursos compartidos, como secundarios.
-3. Ofrécense en Syncthing o directorio persoal e os cartafoles virtuais nos
-   que o usuario ten **permiso de escritura completo** (ver o README
-   principal).
-
-O usuario entra en `https://DOMINIO_SYNCPLY` co seu usuario e contrasinal de
-SFTPGo, descarga o cliente, copia o texto de vinculación e introduce o código.
+O usuario entra co seu usuario e contrasinal en `https://DOMINIO`: alí ten
+os seus ficheiros, a descarga do cliente, o texto e o código de vinculación,
+e os seus equipos.
 
 ## Contrasinais e segredos (`.env`)
 
 | Variable                | Uso                                                       |
 |-------------------------|-----------------------------------------------------------|
-| `SFTPGO_ADMIN_USER`, `SFTPGO_ADMIN_PASSWORD` | administrador de SFTPGo. Só se usan para **crealo no primeiro arranque** e para `make setup-sftpgo` |
+| `SFTPGO_ADMIN_USER`, `SFTPGO_ADMIN_PASSWORD` | administrador inicial do panel (e de SFTPGo). Só se usan para **crealo** se aínda non hai ningún |
 | `ST_APIKEY`             | API key do Syncthing do servidor (só a usa pairsrv)       |
 | `PAIRSRV_HOOK_TOKEN`    | aviso de SFTPGo a pairsrv                                 |
 | `RELAY_TOKEN`           | acceso ao relay (tamén está en `pairsrv.json`)            |
 
-- **Garda `.env`** nun xestor de contrasinais ou xunto ás copias: sen el non
-  tes o contrasinal de admin de SFTPGo.
-- **Cambiar o contrasinal de admin:** na WebAdmin de SFTPGo. Despois
-  actualiza `SFTPGO_ADMIN_PASSWORD` en `.env` (cambialo só en `.env` non
-  cambia nada en SFTPGo). Se activas o 2FA do admin, `make setup-sftpgo`
-  deixa de poder entrar con el: usa outro administrador sen 2FA para iso.
+- **Garda `.env`** nun xestor de contrasinais ou xunto ás copias.
+- **Cambiar o contrasinal dun administrador do panel (ou crear outro):**
+  `make admin-password U=admin` (pide o contrasinal sen mostralo). Cambiar
+  `SFTPGO_ADMIN_PASSWORD` en `.env` non cambia o dun administrador que xa
+  existe.
 - **`ST_APIKEY`:** pódese cambiar en `.env` e `make up` (Syncthing e pairsrv
   len o novo valor ao arrancar).
 - **`PAIRSRV_HOOK_TOKEN`:** ao cambialo, hai que cambiar tamén a cabeceira
@@ -162,8 +159,14 @@ descubrimento público e conectaron por un relay público.
 | `data`          | ficheiros dos usuarios                                   |
 | `sftpgo-lib`    | BD de SFTPGo (usuarios, grupos, permisos)                |
 | `syncthing`     | **identidade do servidor** (certificado = Device ID) e índices |
-| `pairsrv-state` | equipos vinculados, tokens e segredos dos códigos        |
+| `pairsrv-state` | `syncply.db` (SQLite): equipos vinculados, tokens e segredos dos códigos |
 | `discosrv`, `relaysrv` | certificados (Device ID fixados nos clientes)     |
+
+`syncply.db` usa o modo WAL: cópiaa co servizo parado (`podman-compose stop
+pairsrv`) ou con `sqlite3 syncply.db ".backup copia.db"`, xunto cos ficheiros
+`syncply.db-wal` e `-shm` se se copia en quente sen `.backup`. Desde v0.6.0
+substitúe o `state.json` anterior, que se importa ao arrancar e queda coma
+`state.json.migrado`.
 
 Se se perde o volume `syncthing`, o servidor ten outro Device ID e os
 clientes rexéitano: todos terían que volver vincular. Garda tamén `.env` e

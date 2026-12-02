@@ -29,6 +29,9 @@ x-go: &go
   environment:
     <<: *sftpgo-env
     PAIRSRV_HOOK_TOKEN: ${PAIRSRV_HOOK_TOKEN:-syncply-dev-hook-NON-USAR-EN-PRODUCION}
+    # Administrador inicial de pairsrv se non hai ningún (o mesmo ca SFTPGo).
+    PAIRSRV_ADMIN_USER: admin
+    PAIRSRV_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:-syncply-dev-admin-NON-USAR-EN-PRODUCION}
     ST_APIKEY: ${ST_APIKEY:-syncply-dev-apikey-NON-USAR-EN-PRODUCION}
     # Desenvolvemento: pairsrv e syncply permiten http (en produción, só https
     # detrás dun proxy) e as cookies de pairsrv van sen Secure.
@@ -147,6 +150,8 @@ services:
       - ./dist:/dist:ro,z
       - ./.dev/pairsrv:/state:Z
       - ./.dev/sftpgo/lib:/sftpgo:ro,z
+      # Web de ficheiros: o disco dos recursos, na mesma ruta ca Syncthing.
+      - ./.dev/sftpgo/data:/srv/sftpgo/data:z
       - gocache:/root/.cache/go-build
       - gomod:/go/pkg/mod
     restart: unless-stopped

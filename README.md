@@ -50,7 +50,7 @@ verificado en contedores. O despregamento de produción
 ([deploy/](deploy/README.md)) está probado en local, aínda non nun servidor
 real. Os instaladores de Linux e Windows están probados (Windows 11 nunha VM,
 aínda sen asinar), e o de macOS está pendente. O plan a medio prazo
-é integrar Syncply no propio SFTPGo ([PLAN-SFTPGO.md](PLAN-SFTPGO.md)).
+é que pairsrv substitúa SFTPGo ([PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md)).
 
 **Limitacións.**
 
@@ -81,6 +81,8 @@ Syncthing se instalan no equipo: todo corre en contedores.
 ```sh
 make demo     # parte de cero e valida o fluxo completo
 make fresh    # parte de cero con SFTPGo preparado e sen emparellar
+# (as dúas preparan SFTPGo antes de arrancar pairsrv, que importa os seus
+# usuarios: cada demo é tamén unha proba de actualización desde v0.5.x)
 make ui C=3   # abre a web do cliente 3 no navegador (como o acceso directo)
 make web          # abre a web de pairsrv (código de vinculación e descarga)
 make otp U=alice  # código de vinculación actual dun usuario de proba
@@ -210,7 +212,9 @@ incorrectos seguidos bloquean o usuario 5 min nesta web.
 - Un código non se pode reutilizar; 5 fallos seguidos bloquean o usuario 5 min.
 - Límite de equipos por usuario (`maxDevicesPerUser`).
 - Un equipo vinculado a un usuario non pode vinculalo outro.
-- O estado garda en `./.dev/pairsrv/state.json` (só o hash dos tokens).
+- O estado garda en `./.dev/pairsrv/syncply.db` (SQLite con migracións en
+  `internal/store/migrations`; só o hash dos tokens). Un `state.json` de
+  versións anteriores impórtase ao arrancar e queda coma `state.json.migrado`.
 
 ### Panel de administración (`/admin/`)
 
@@ -567,7 +571,7 @@ ningunha garantía**; ver o texto completo en [LICENSE](LICENSE).
 - **Servizo en rede (AGPL, sección 13):** se modificas pairsrv ou o cliente e
   ofreces o servizo a outras persoas, tes que ofrecerlles o código fonte da túa
   versión. As webs de pairsrv e do cliente ligan ao código no pé
-  (`internal/pairing/templates/base.html`, `internal/client/templates/base.html`):
+  (`internal/webcore/templates/base.html`, `internal/client/templates/base.html`):
   se tes cambios propios, apunta esa ligazón ao teu repositorio.
 - **Binarios:** `packaging/licenzas.sh` xera ao compilar o `LICENZAS.txt` de
   cada paquete (cabeceira de `packaging/linux/` ou `packaging/pairsrv/`, as
@@ -576,3 +580,19 @@ ningunha garantía**; ver o texto completo en [LICENSE](LICENSE).
   pairsrv lévao en `/usr/share/licenses/syncply/`.
 - **Syncthing** (embebido nos paquetes do cliente e no servidor) é MPL-2.0 e
   **SFTPGo**, AGPL-3.0: ambos son compatibles con esta licenza.
+- **Termos adicionais de SFTPGo** ([NOTICE](https://github.com/drakkan/sftpgo/blob/main/NOTICE),
+  AGPL §7): quen ofrece SFTPGo pola rede configurándoo desde unha interface
+  propia (pairsrv crea usuarios e grupos desde `/admin/` e comproba
+  contrasinais coa súa API) ten que (1) atribuír claramente o proxecto SFTPGo,
+  (2) non dar a entender que SFTPGo o avala nin que hai relación co proxecto e
+  (3) ofrecer a todas as persoas usuarias unha ligazón ao código fonte da
+  versión de SFTPGo usada no seu repositorio. O pé das webs de pairsrv faino
+  coa versión `pairing.SFTPGoVersion` (`internal/pairing/web.go`): se
+  despregas outra versión de SFTPGo ou unha modificada, cambia esa constante ou
+  a ligazón.
+- **Interface de SFTPGo:** o tema do WebAdmin e do WebClient (KeenThemes:
+  HTML, CSS, JS e iconas `ki-*`) **non é software libre**. Só se pode usar
+  dentro do produto SFTPGo, e as interfaces de SFTPGo baseadas nel non se
+  poden usar en obras derivadas sen permiso explícito do equipo de SFTPGo (ver
+  a sección «License» do seu README). Por iso as webs de Syncply non copian
+  nada del: usan `internal/brand`.

@@ -64,15 +64,20 @@ logs:
 proto:
 	$(RUN) go run ./cmd/stproto $(ARGS)
 
+# demo e fresh: SFTPGo prepárase antes de arrancar pairsrv, que importa os
+# seus usuarios ao arrancar (o mesmo que ao actualizar desde v0.5.x).
 demo:
 	$(MAKE) clean
-	$(MAKE) up
+	$(MAKE) up SERVICES="$(filter-out pairsrv,$(SERVICES))"
+	$(RUN) sh -c 'go run ./cmd/stproto init && go run ./cmd/stproto sftpgo-setup'
+	$(COMPOSE) up -d pairsrv
 	$(RUN) go run ./cmd/stproto demo
 
 fresh:
 	$(MAKE) clean
-	$(MAKE) up
+	$(MAKE) up SERVICES="$(filter-out pairsrv,$(SERVICES))"
 	$(RUN) sh -c 'go run ./cmd/stproto init && go run ./cmd/stproto sftpgo-setup'
+	$(COMPOSE) up -d pairsrv
 
 # Igual que `syncply open` no acceso directo: pídelle ao daemon unha URL dun só
 # uso e ábrea no navegador do equipo.

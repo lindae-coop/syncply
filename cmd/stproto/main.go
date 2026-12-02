@@ -277,6 +277,8 @@ func cmdDemo(ctx context.Context) error {
 		return nil
 	}
 
+	// make demo prepara SFTPGo antes de arrancar pairsrv, que importa os
+	// seus usuarios (o mesmo que ao actualizar unha instalación ata v0.5.x).
 	step("Inicializar nodos e preparar SFTPGo")
 	if err := cmdInit(ctx); err != nil {
 		return err
@@ -411,6 +413,19 @@ func cmdDemo(ctx context.Context) error {
 		}
 	}
 
+	// Cun escaneo pedido por pairsrv chega en ~2 s (sen esperar polo
+	// vixiante de ficheiros do servidor).
+	step("Ficheiro subido pola web de ficheiros de Syncply chega aos clientes")
+	webName := fmt.Sprintf("web-%d.txt", time.Now().UnixNano())
+	if err := pairsrvUpload(ctx, "bob", "comun", webName, "subido por bob na web de Syncply\n"); err != nil {
+		return err
+	}
+	for _, c := range []string{"st-client1", "st-client2", "st-client3"} {
+		if err := waitExists(ctx, fmt.Sprintf("%s: web de Syncply -> %s", fComun, c), clientFile(c, fComun, webName)); err != nil {
+			return err
+		}
+	}
+
 	step("SFTPGo oculta os ficheiros internos de Syncthing")
 	if err := waitExists(ctx, ".stfolder existe no disco de /comun", filepath.Join(nodesMount, "sftpgo/data/shared/comun/.stfolder")); err != nil {
 		return err
@@ -425,9 +440,9 @@ func cmdDemo(ctx context.Context) error {
 	fmt.Printf("  OK  bob ve /comun sen .stfolder: %v\n", names)
 
 	// A reconciliación periódica de pairsrv está a 5 min (compose.yaml): se
-	// isto pasa en segundos é polo aviso do xestor de eventos de SFTPGo.
-	step("Desactivar bob en SFTPGo: o seu equipo perde o acceso (aviso de SFTPGo)")
-	if err := sftpgoSetStatus(ctx, "bob", 0); err != nil {
+	// isto pasa en segundos é porque o panel a pide ao momento.
+	step("Desactivar bob no panel de Syncply: o seu equipo perde o acceso")
+	if err := pairsrvSetEnabled(ctx, "bob", false); err != nil {
 		return err
 	}
 	if err := waitFor(ctx, fComun+" xa non inclúe st-client2", func() (bool, error) {
@@ -446,8 +461,8 @@ func cmdDemo(ctx context.Context) error {
 		return err
 	}
 
-	step("Reactivar bob: recupera o acceso sen volver emparellar (aviso de SFTPGo)")
-	if err := sftpgoSetStatus(ctx, "bob", 1); err != nil {
+	step("Reactivar bob no panel: recupera o acceso sen volver emparellar")
+	if err := pairsrvSetEnabled(ctx, "bob", true); err != nil {
 		return err
 	}
 	if err := waitFor(ctx, fComun+" volve incluír st-client2", func() (bool, error) {

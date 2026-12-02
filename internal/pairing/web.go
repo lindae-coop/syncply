@@ -2,23 +2,20 @@ package pairing
 
 import (
 	"context"
-	"crypto/rand"
 	"embed"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lindae-coop/syncply/internal/brand"
 	"github.com/lindae-coop/syncply/internal/totp"
+	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
 // PasswordChecker comproba as credenciais dun usuario (SFTPGo). otp é o
@@ -65,9 +62,6 @@ func (w *Web) linkText(user string) string {
 	return LinkData{URL: w.opts.PublicURL, User: user, Server: w.svc.ServerID()}.Encode()
 }
 
-// secureCookies: a web vai por HTTPS (detrás do proxy) agás en desenvolvemento.
-func secureCookies() bool { return !DevMode() }
-
 type Download struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
@@ -85,17 +79,19 @@ const (
 //go:embed templates/*.html
 var templatesFS embed.FS
 
+// Plantillas propias sobre o deseño común de webcore.
+var webTmpl = webcore.MustParseTemplates(templatesFS, template.FuncMap{
+	"sftpgoVersion": func() string { return SFTPGoVersion },
+}, "templates/*.html")
+
 //go:embed static/copy.js
 var copyJS []byte
 
-var webTmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"date": func(t time.Time) string {
-		if t.IsZero() {
-			return "—"
-		}
-		return t.Local().Format("2006-01-02 15:04")
-	},
-}).ParseFS(templatesFS, "templates/*.html"))
+// SFTPGoVersion é a versión de SFTPGo coa que se proba e desprega pairsrv
+// (imaxe de compose.yaml e deploy/compose.yaml; esquema que le
+// internal/sftpgo). O pé das webs ligará ao código fonte desta versión,
+// como pide o NOTICE de SFTPGo: cambiala ao cambiar de versión.
+const SFTPGoVersion = "v2.7.6"
 
 // Web é a páxina do servidor na que o usuario, identificado co seu usuario e
 // contrasinal de SFTPGo, ve o código de vinculación (cambia cada 30 s), o
@@ -113,33 +109,37 @@ type Web struct {
 	opts WebOptions
 	now  func() time.Time
 
-	admin AdminBackend // nil: sen panel de administración
+	admin AdminBackend         // nil: sen panel de administración
+	files func(*http.ServeMux) // web de ficheiros (rexistra as súas rutas); nil: sen ela
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	admins   map[string]*adminSession
-	fails    map[string]*loginFails
-}
-
-type session struct {
-	user    string
-	expires time.Time
-	flash   string // mensaxe que se mostra unha vez na seguinte páxina
-	flashOK bool
-}
-
-type loginFails struct {
-	n           int
-	lockedUntil time.Time
+	users  *webcore.Sessions[string] // nome do usuario
+	admins *webcore.Sessions[*adminSession]
+	fails  *webcore.Throttle // claves: usuario, ou adminLoginLabel+administrador
 }
 
 func NewWeb(svc *Service, auth PasswordChecker, opts WebOptions) (*Web, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
-	return &Web{svc: svc, auth: auth, opts: opts, now: time.Now,
-		sessions: map[string]*session{}, admins: map[string]*adminSession{}, fails: map[string]*loginFails{}}, nil
+	w := &Web{svc: svc, auth: auth, opts: opts, now: time.Now}
+	now := func() time.Time { return w.now() } // as probas cambian w.now
+	w.users = webcore.NewSessions[string](sessionCookie, "/", sessionIdle, now)
+	w.admins = webcore.NewSessions[*adminSession](adminCookie, adminPath, sessionIdle, now)
+	w.admins.Valid = func(s *adminSession, now time.Time) bool {
+		exp := s.api.Expires()
+		return exp.IsZero() || !now.After(exp)
+	}
+	w.fails = webcore.NewThrottle(loginMaxFails, loginLockFor, now)
+	return w, nil
 }
+
+// EnableFiles engade a web de ficheiros (webfiles.Web.Register), que usa a
+// mesma sesión (Sessions). A ligazón «Os meus ficheiros» leva a ela no canto
+// de a web.filesURL. Hai que chamala antes de Handler.
+func (w *Web) EnableFiles(register func(*http.ServeMux)) { w.files = register }
+
+// Sessions son as sesións dos usuarios (para as webs que se engaden).
+func (w *Web) Sessions() *webcore.Sessions[string] { return w.users }
 
 // EnableAdmin activa o panel de administración en /admin/. Hai que chamala
 // antes de Handler.
@@ -147,7 +147,14 @@ func (w *Web) EnableAdmin(b AdminBackend) { w.admin = b }
 
 func (w *Web) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", w.handleIndex)
+	mux.HandleFunc("GET /{$}", w.handleRoot)
+	mux.HandleFunc("GET /vincular", w.handleVincular)
+	mux.HandleFunc("GET /equipos", w.handleEquipos)
+	// Ligazóns gardadas do WebClient de SFTPGo (o dominio da nube serve
+	// agora pairsrv).
+	mux.HandleFunc("GET /web/", func(rw http.ResponseWriter, r *http.Request) {
+		http.Redirect(rw, r, "/", http.StatusSeeOther)
+	})
 	mux.HandleFunc("POST /login", w.handleLogin)
 	mux.HandleFunc("POST /logout", w.handleLogout)
 	mux.HandleFunc("POST /devices/revoke", w.handleRevoke)
@@ -158,45 +165,15 @@ func (w *Web) Handler() http.Handler {
 	if w.admin != nil {
 		w.adminHandler(mux)
 	}
+	if w.files != nil {
+		w.files(mux)
+	}
 	brand.Register(mux)
-	return w.guard(mux)
-}
-
-func (w *Web) guard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		h := rw.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		// Non "no-referrer": o navegador enviaría "Origin: null" nos POST.
-		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Cache-Control", "no-store")
-		if r.Method == http.MethodPost && !sameOrigin(r) {
-			log.Printf("web: POST %s rexeitado: Origin=%q Sec-Fetch-Site=%q Host=%q",
-				r.URL.Path, r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site"), r.Host)
-			http.Error(rw, "orixe non permitida", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(rw, r)
-	})
-}
-
-// sameOrigin acepta POST sen cabeceiras de orixe (clientes que non son
-// navegadores) ou da mesma orixe. Detrás dun proxy, este debe conservar a
-// cabeceira Host.
-func sameOrigin(r *http.Request) bool {
-	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
-		return false
-	}
-	o := r.Header.Get("Origin")
-	if o == "" {
-		return true
-	}
-	u, err := url.Parse(o)
-	return err == nil && u.Host == r.Host
+	return webcore.Guard(mux)
 }
 
 type pageData struct {
+	Tab       string // barra común: "vincular" ou "equipos"
 	User      string
 	Error     string
 	Code      *Code
@@ -207,54 +184,89 @@ type pageData struct {
 	LinkText  string // texto de vinculación para pegar no cliente
 	Flash     string
 	FlashOK   bool
-	FilesURL  string      // WebClient de SFTPGo
+	FilesURL  string      // web de ficheiros (propia ou o WebClient de SFTPGo)
+	FilesWeb  bool        // a web de ficheiros é a propia
 	Revoke    *DeviceInfo // equipo que se vai revogar (páxina de confirmación)
 	AdminLink bool        // hai panel de administración
 }
 
-func (w *Web) handleIndex(rw http.ResponseWriter, r *http.Request) {
-	user := w.sessionUser(r)
-	if user == "" {
+// handleRoot: sen sesión, o formulario de entrada; con sesión, a primeira
+// sección (ficheiros se hai web de ficheiros; se non, vincular).
+func (w *Web) handleRoot(rw http.ResponseWriter, r *http.Request) {
+	if w.sessionUser(r) == "" {
 		w.render(rw, http.StatusOK, "login", &pageData{})
 		return
 	}
-	ctx := r.Context()
-	code, err := w.svc.PairingCode(ctx, user)
-	var acc *Account
-	if err == nil {
-		acc, err = w.svc.Account(ctx, user)
+	if w.files != nil {
+		http.Redirect(rw, r, "/ficheiros/", http.StatusSeeOther)
+		return
 	}
+	http.Redirect(rw, r, "/vincular", http.StatusSeeOther)
+}
+
+// userPage comproba a sesión: sen ela, ou se o usuario xa non ten acceso,
+// envía á entrada e devolve "".
+func (w *Web) userPage(rw http.ResponseWriter, r *http.Request, err error, user string) bool {
 	if errors.Is(err, ErrUnauthorized) {
-		// O usuario xa non ten acceso (desactivado en SFTPGo).
+		// O usuario xa non ten acceso (desactivado entre tanto).
 		w.dropSession(rw, r)
 		w.render(rw, http.StatusOK, "login", &pageData{Error: "A túa conta non ten acceso."})
-		return
+		return false
 	}
 	if err != nil {
 		log.Printf("web: %s: %v", user, err)
 		w.render(rw, http.StatusInternalServerError, "login", &pageData{Error: "Erro interno; proba de novo."})
+		return false
+	}
+	return true
+}
+
+// handleVincular: descarga, texto de vinculación e código (a páxina
+// recárgase cando cambia o código).
+func (w *Web) handleVincular(rw http.ResponseWriter, r *http.Request) {
+	user := w.sessionUser(r)
+	if user == "" {
+		http.Redirect(rw, r, "/", http.StatusSeeOther)
+		return
+	}
+	code, err := w.svc.PairingCode(r.Context(), user)
+	if !w.userPage(rw, r, err, user) {
 		return
 	}
 	left := max(code.Until.Sub(w.now()), refreshMinDelay)
-	w.mu.Lock()
-	var flash string
-	var flashOK bool
-	if c, err := r.Cookie(sessionCookie); err == nil && w.sessions[c.Value] != nil {
-		s := w.sessions[c.Value]
-		flash, flashOK, s.flash = s.flash, s.flashOK, ""
-	}
-	w.mu.Unlock()
-	w.render(rw, http.StatusOK, "index", &pageData{
+	flash, flashOK := w.users.TakeFlash(r)
+	w.render(rw, http.StatusOK, "vincular", &pageData{
+		Tab:       "vincular",
 		Flash:     flash,
 		FlashOK:   flashOK,
 		User:      user,
 		Code:      code,
 		CodeLeft:  int((left + time.Second - 1) / time.Second),
 		CodeShare: min(100, int(100*left/totp.Step)),
-		Account:   acc,
 		Downloads: w.opts.Downloads,
 		LinkText:  w.linkText(user),
-		FilesURL:  w.opts.FilesURL,
+	})
+}
+
+// handleEquipos: recursos que se sincronizan e equipos vinculados.
+func (w *Web) handleEquipos(rw http.ResponseWriter, r *http.Request) {
+	user := w.sessionUser(r)
+	if user == "" {
+		http.Redirect(rw, r, "/", http.StatusSeeOther)
+		return
+	}
+	acc, err := w.svc.Account(r.Context(), user)
+	if !w.userPage(rw, r, err, user) {
+		return
+	}
+	flash, flashOK := w.users.TakeFlash(r)
+	w.render(rw, http.StatusOK, "equipos", &pageData{
+		Tab:      "equipos",
+		Flash:    flash,
+		FlashOK:  flashOK,
+		User:     user,
+		Account:  acc,
+		FilesURL: w.opts.FilesURL,
 	})
 }
 
@@ -262,21 +274,20 @@ func (w *Web) handleLogin(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
 	user := strings.TrimSpace(r.PostFormValue("user"))
 	pass := r.PostFormValue("password")
-	otp := strings.TrimSpace(r.PostFormValue("otp"))
-	if user == "" || pass == "" || len(user) > maxLoginField || len(pass) > maxLoginField || len(otp) > 16 {
+	if user == "" || pass == "" || len(user) > maxLoginField || len(pass) > maxLoginField {
 		w.render(rw, http.StatusBadRequest, "login", &pageData{User: user, Error: "Indica usuario e contrasinal."})
 		return
 	}
-	if w.locked(user) {
+	if w.fails.Locked(user) {
 		w.render(rw, http.StatusTooManyRequests, "login", &pageData{User: user, Error: ErrLocked.Error() + "."})
 		return
 	}
-	err := w.auth.CheckPassword(r.Context(), user, pass, otp)
+	err := w.auth.CheckPassword(r.Context(), user, pass, "")
 	if errors.Is(err, ErrBadLogin) {
-		w.failed(user)
+		w.fails.Failed(user)
 		log.Printf("web: acceso rexeitado para %q", user)
 		w.render(rw, http.StatusUnauthorized, "login", &pageData{User: user,
-			Error: "Usuario ou contrasinal incorrecto (ou falta o código de segundo factor de SFTPGo)."})
+			Error: "Usuario ou contrasinal incorrecto."})
 		return
 	}
 	if err != nil {
@@ -284,17 +295,11 @@ func (w *Web) handleLogin(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, http.StatusBadGateway, "login", &pageData{User: user, Error: "Non se puido comprobar o contrasinal; proba de novo."})
 		return
 	}
-	tok, err := randToken()
-	if err != nil {
+	if err := w.users.Start(rw, user); err != nil {
 		http.Error(rw, "erro interno", http.StatusInternalServerError)
 		return
 	}
-	w.mu.Lock()
-	delete(w.fails, user)
-	w.sessions[tok] = &session{user: user, expires: w.now().Add(sessionIdle)}
-	w.mu.Unlock()
-	http.SetCookie(rw, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/",
-		HttpOnly: true, Secure: secureCookies(), SameSite: http.SameSiteStrictMode})
+	w.fails.Reset(user)
 	log.Printf("web: sesión iniciada por %q", user)
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }
@@ -321,11 +326,11 @@ func (w *Web) handleRevoke(rw http.ResponseWriter, r *http.Request) {
 	i := slices.IndexFunc(devs, func(d DeviceInfo) bool { return d.ID == id })
 	if i < 0 {
 		w.setFlash(r, true, "Ese equipo xa non está vinculado á túa conta.")
-		http.Redirect(rw, r, "/", http.StatusSeeOther)
+		http.Redirect(rw, r, "/equipos", http.StatusSeeOther)
 		return
 	}
 	if r.PostFormValue("confirm") != "1" {
-		w.render(rw, http.StatusOK, "revoke", &pageData{User: user, Revoke: &devs[i]})
+		w.render(rw, http.StatusOK, "revoke", &pageData{Tab: "equipos", User: user, Revoke: &devs[i]})
 		return
 	}
 	switch err := w.svc.RevokeByUser(ctx, user, id); {
@@ -340,20 +345,10 @@ func (w *Web) handleRevoke(rw http.ResponseWriter, r *http.Request) {
 		log.Printf("web: %s: revogar %s: %v", user, id, err)
 		w.setFlash(r, false, "Non se puido revogar o equipo; proba de novo.")
 	}
-	http.Redirect(rw, r, "/", http.StatusSeeOther)
+	http.Redirect(rw, r, "/equipos", http.StatusSeeOther)
 }
 
-func (w *Web) setFlash(r *http.Request, ok bool, msg string) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return
-	}
-	w.mu.Lock()
-	if s := w.sessions[c.Value]; s != nil {
-		s.flash, s.flashOK = msg, ok
-	}
-	w.mu.Unlock()
-}
+func (w *Web) setFlash(r *http.Request, ok bool, msg string) { w.users.SetFlash(r, ok, msg) }
 
 func (w *Web) handleLogout(rw http.ResponseWriter, r *http.Request) {
 	w.dropSession(rw, r)
@@ -362,73 +357,18 @@ func (w *Web) handleLogout(rw http.ResponseWriter, r *http.Request) {
 
 // sessionUser devolve o usuario da sesión (renovando a caducidade) ou "".
 func (w *Web) sessionUser(r *http.Request) string {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return ""
-	}
-	now := w.now()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for k, s := range w.sessions { // limpeza das caducadas
-		if now.After(s.expires) {
-			delete(w.sessions, k)
-		}
-	}
-	s := w.sessions[c.Value]
-	if s == nil {
-		return ""
-	}
-	s.expires = now.Add(sessionIdle)
-	return s.user
+	user, _ := w.users.Get(r)
+	return user
 }
 
-func (w *Web) dropSession(rw http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		w.mu.Lock()
-		delete(w.sessions, c.Value)
-		w.mu.Unlock()
-	}
-	http.SetCookie(rw, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: secureCookies(), SameSite: http.SameSiteStrictMode})
-}
-
-func (w *Web) locked(user string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	f := w.fails[user]
-	return f != nil && w.now().Before(f.lockedUntil)
-}
-
-func (w *Web) failed(user string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	f := w.fails[user]
-	if f == nil {
-		f = &loginFails{}
-		w.fails[user] = f
-	}
-	f.n++
-	if f.n >= loginMaxFails {
-		f.n = 0
-		f.lockedUntil = w.now().Add(loginLockFor)
-	}
-}
+func (w *Web) dropSession(rw http.ResponseWriter, r *http.Request) { w.users.Drop(rw, r) }
 
 func (w *Web) render(rw http.ResponseWriter, code int, name string, d any) {
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	rw.WriteHeader(code)
 	if p, ok := d.(*pageData); ok {
 		p.AdminLink = w.admin != nil
+		if w.files != nil && p.User != "" {
+			p.FilesURL, p.FilesWeb = "/ficheiros/", true
+		}
 	}
-	if err := webTmpl.ExecuteTemplate(rw, name, d); err != nil {
-		log.Printf("web: plantilla %s: %v", name, err)
-	}
-}
-
-func randToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
+	webTmpl.Render(rw, code, name, d)
 }

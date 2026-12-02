@@ -1,10 +1,12 @@
 # Plan: fase 1 da integración en SFTPGo
 
+> **Descartado (2026-12-02):** Syncply substitúe SFTPGo por pairsrv; ver [PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md). Consérvase como referencia.
+
 Obxectivo: substituír pairsrv por código dentro dun **fork de SFTPGo 2.7.6**. Syncthing segue sendo un **proceso aparte**, pero agora SFTPGo arráncao e supervísao. O estado gárdase en **táboas propias** na BD de SFTPGo. O cliente `syncply` non cambia, nin tampouco os IDs de carpeta, polo que os equipos xa vinculados seguen funcionando sen vincular de novo.
 
 Fóra desta fase: embeber Syncthing como biblioteca, borrar funcionalidades do código de SFTPGo e o modo con **varios nodos** (ver o final; o esquema xa se deseña para el).
 
-Estimación total: **18–27 días** (+2–4 d se se fai o paso opcional 11).
+Estimación total: **18–27 días** (+1–2 d co paso opcional 0b e +2–4 d co opcional 11).
 
 ## Puntos de enganche comprobados en SFTPGo v2.7.6
 
@@ -28,6 +30,18 @@ Estimación total: **18–27 días** (+2–4 d se se fai o paso opcional 11).
 
 Alternativa: copialos no fork. É máis simple ao principio, pero queda código duplicado entre `syncply` e o fork.
 
+## Licenzas (resolver antes de tocar a interface)
+
+Comprobado no código de SFTPGo v2.7.6 (`README.md`, sección «License», e `NOTICE`):
+
+- **Tema da interface (bloqueante para os pasos 0b, 7 e 9).** O WebAdmin e o WebClient usan un tema propietario de KeenThemes (HTML, CSS, JS e iconas `ki-*`) cunha licenza especial para SFTPGo: só se pode usar dentro do produto SFTPGo, e as interfaces baseadas nel non se poden usar en obras derivadas sen permiso explícito do equipo de SFTPGo. Un fork distribuído coma Syncply pode ser unha obra derivada. **Paso previo:** escribir a support@sftpgo.com antes do paso 0b explicando o fork (AGPL, páxina nova no WebClient, cambio en `files.html`, tarxeta no WebAdmin) e pedir o permiso por escrito. Se non o dan:
+  - as páxinas propias (pasos 7 e 9) fanse co noso CSS (`internal/brand`), fóra do tema, aínda que dentro do fork;
+  - o paso 0b descártase (modifica unha interface do tema);
+  - ou mantense pairsrv coma programa separado.
+- **NOTICE (termos adicionais AGPL §7).** Mantense no fork e aplícase a nós: atribución clara ao proxecto SFTPGo, non dar a entender aval nin relación, e unha ligazón visible para todas as persoas usuarias ao código fonte. Nun fork modificado, a ligazón ten que levar ao código do fork (AGPL §13) e tamén ao de SFTPGo na versión base. Non usar o nome nin o logo de SFTPGo coma marca propia (o fork chámase Syncply e di «baseado en SFTPGo»). Hoxe pairsrv xa o cumpre no pé (`pairing.SFTPGoVersion`).
+- **AGPL-3.0-only.** O fork queda baixo AGPL-3.0-only coma upstream; o noso código en `pkg/` (or-later) pódese importar sen problema.
+- **Imaxe do fork.** O `LICENZAS.txt` ten que incluír: o NOTICE de SFTPGo, o aviso do tema de KeenThemes, as licenzas das dependencias (Go e `static/vendor`: CodeMirror, i18next, PDFObject…) e Syncthing (MPL-2.0).
+
 ## Pasos
 
 Cada paso remata con algo verificable. A orde permite manter `make demo` funcionando todo o tempo.
@@ -37,6 +51,20 @@ Cada paso remata con algo verificable. A orde permite manter `make demo` funcion
 - Compilar sen cambios no contedor `tools` e facer unha imaxe a partir do `Dockerfile` de upstream, coa etapa extra de copiar `syncthing` 2.1.7 desde `docker.io/syncthing/syncthing:2.1.7`.
 - Cambiar o servizo `sftpgo` de `compose.yaml` pola imaxe do fork.
 - **Verificar:** `make demo` pasa igual que hoxe (pairsrv segue fóra).
+
+### 0b. (Opcional) Vista previa ao premer no nome do ficheiro (1–2 d)
+**Depende do permiso do equipo de SFTPGo** (ver «Licenzas»). Pedido polo usuario. Hoxe, no WebClient, premer no nome descarga o ficheiro, e a vista previa ou a edición están nunha icona dun ollo pequena. Invértese: o nome abre a vista previa e o botón descarga. Non depende do resto da fase; serve tamén para probar o ciclo de cambiar unha template e reconstruír a imaxe.
+- Só en `templates/webclient/files.html`, sen cambios en Go:
+  - unha función JS común `previewLink(row)` coa lóxica actual da columna de accións (imaxes, audio/vídeo, PDF se `PDFObject.supportsPDFs`, texto editable con `edit_url`);
+  - columna do nome: abre a vista previa se a hai; se non, descarga coma agora (`.zip`, `.docx`…). Os directorios non cambian;
+  - columna de accións: botón de descarga (`row.url`, xa servido con `Content-Disposition: attachment`) igual para todos os ficheiros, coa chave i18n existente `fs.download`.
+- Coidado:
+  - a clase `iv-gallery-item` só no nome (a galería colle todas as ligazóns con ela: se vai en dous sitios, as imaxes saen dúas veces);
+  - `data-kt-filemanager-table-action="view_media"` pode ir no nome (o manexador colle a fila con `closest('tr')`);
+  - PDF en pestana nova; o editor na mesma pestana;
+  - o mesmo `files.html` serve as ligazóns compartidas públicas (`ShareUploadBaseURL`), sen editor: alí o texto segue descargando.
+- Manter o cambio concentrado nesa función e no `render` das dúas columnas (`files.html` cambia a miúdo en upstream). Propoñelo a `drakkan/sftpgo` coma opción; se o aceptan, sae do fork.
+- **Verificar** con Puppeteer: imaxe (e galería sen duplicados), vídeo, audio, PDF, texto con e sen permiso de escritura (`overwrite`), `.zip`, directorio e unha ligazón compartida.
 
 ### 1. Extraer os paquetes comúns (1 d)
 - Mover `pairing` (servizo, configuración, linktext), `totp`, `stapi` e o supervisor a `pkg/`. A web propia de pairsrv queda en `cmd/pairsrv` ata o paso 12.
@@ -131,7 +159,7 @@ Cada paso remata con algo verificable. A orde permite manter `make demo` funcion
 
 ## Ficheiros de upstream tocados (para manter os rebases baratos)
 
-`dataprovider/actions.go`, `dataprovider/user.go` (`IsFileAllowed`), `config/config.go`, `service/service.go`, `httpd/httpd.go`, `httpd/server.go`, `httpd/webclient.go`, `httpd/webadmin.go`, `templates/webclient/base.html`, `templates/webadmin/user.html`, `static/locales/*/translation.json`, `Dockerfile`, `go.mod`. Todo o demais (incluídas as táboas `syncply_*` e as súas migracións) vai en ficheiros novos.
+`dataprovider/actions.go`, `dataprovider/user.go` (`IsFileAllowed`), `config/config.go`, `service/service.go`, `httpd/httpd.go`, `httpd/server.go`, `httpd/webclient.go`, `httpd/webadmin.go`, `templates/webclient/base.html`, `templates/webclient/files.html` (paso 0b), `templates/webadmin/user.html`, `static/locales/*/translation.json`, `Dockerfile`, `go.mod`. Todo o demais (incluídas as táboas `syncply_*` e as súas migracións) vai en ficheiros novos.
 
 ## Riscos e preguntas abertas
 
@@ -139,6 +167,8 @@ Cada paso remata con algo verificable. A orde permite manter `make demo` funcion
 - **Restauracións de SFTPGo** (backup/restore de `dumpdata`): non inclúen as táboas `syncply_*`. Documentar que se fai copia da BD enteira, ou engadir exportación propia máis adiante.
 - **CGO:** comprobar que o contedor `tools` compila SFTPGo con `CGO_ENABLED=1` (SQLite de `mattn`).
 - **Rebase a novas versións de SFTPGo:** revisar o adaptador e os puntos de enganche (substitúe a nota actual sobre `internal/sftpgo`).
+- **Licenza do tema da interface:** ver «Licenzas». Sen permiso do equipo de SFTPGo, as páxinas propias non poden usar o tema.
+- **Panel `/admin/` de pairsrv:** o paso 12 retira pairsrv, pero o plan non di que pasa co panel (usuarios, contrasinais, grupos cun recurso). Decidir se se leva ao WebAdmin (afectado pola licenza do tema), se se mantén coma web propia dentro do fork co noso CSS, ou se se deixa e se usa o WebAdmin tal como vén.
 
 ## Fase posterior: varios nodos (activo/pasivo, +6–10 d)
 

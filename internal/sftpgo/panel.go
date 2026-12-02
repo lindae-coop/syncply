@@ -243,6 +243,13 @@ func (s *panelSession) SetGroups(ctx context.Context, name string, groups []stri
 	})
 }
 
+func (s *panelSession) SetEnabled(ctx context.Context, name string, enabled bool) error {
+	return s.updateUser(ctx, name, func(u map[string]any) error {
+		u["status"] = map[bool]int{true: 1, false: 0}[enabled]
+		return nil
+	})
+}
+
 func (s *panelSession) DeleteUser(ctx context.Context, name string) error {
 	return s.a.Call(ctx, http.MethodDelete, "/users/"+url.PathEscape(name), nil, nil)
 }

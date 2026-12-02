@@ -5,26 +5,39 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/lindae-coop/syncply/internal/accounts"
+	"github.com/lindae-coop/syncply/internal/files"
 	"github.com/lindae-coop/syncply/internal/pairing"
 	"github.com/lindae-coop/syncply/internal/sftpgo"
 	"github.com/lindae-coop/syncply/internal/stapi"
+	"github.com/lindae-coop/syncply/internal/store"
+	"github.com/lindae-coop/syncply/internal/webfiles"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "admin-password" {
+		if err := adminPassword(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "setup-sftpgo" {
 		if err := setupSFTPGo(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -32,7 +45,8 @@ func main() {
 		return
 	}
 	cfgPath := flag.String("config", "dev/pairsrv.json", "ficheiro de configuración")
-	statePath := flag.String("state", ".dev/pairsrv/state.json", "ficheiro de estado")
+	statePath := flag.String("state", ".dev/pairsrv/state.json", "estado das versións ata v0.5.x: impórtase á BD e renoméase a *.migrado")
+	dbPath := flag.String("db", "", "base de datos; baleiro: syncply.db no directorio de -state")
 	listen := flag.String("listen", ":8080", "enderezo de escoita da web e da API dos clientes")
 	hookListen := flag.String("hook-listen", "", "enderezo da API interna para SFTPGo (token en PAIRSRV_HOOK_TOKEN); baleiro: desactivada")
 	downloads := flag.String("downloads", "", "directorio cos paquetes do cliente, servidos en /descargas/; baleiro: sen descargas")
@@ -43,11 +57,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	dir, err := sftpgo.Open(cfg.SFTPGo)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer dir.Close()
 	st := stapi.New("st-server", env("ST_URL", "http://st-server:8384"), os.Getenv("ST_APIKEY"))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -55,9 +64,6 @@ func main() {
 
 	wctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	err = st.WaitHealthy(wctx)
-	if err == nil {
-		err = waitSFTPGo(wctx, dir)
-	}
 	cancel()
 	if err != nil {
 		log.Fatal(err)
@@ -82,14 +88,43 @@ func main() {
 			log.Fatalf("serverSyncthingOptions: %v", err)
 		}
 	}
-	svc, err := pairing.NewService(ctx, cfg.Options, dir, st, *statePath)
+	if *dbPath == "" {
+		*dbPath = filepath.Join(filepath.Dir(*statePath), "syncply.db")
+	}
+	db, err := store.Open(ctx, *dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer db.Close()
+	states := pairing.SQLStore{DB: db.DB}
+	if err := pairing.ImportJSONState(ctx, *statePath, states); err != nil {
+		log.Fatal(err)
+	}
+	acc, err := accounts.New(db.DB, accounts.Options{GroupsDir: cfg.Admin.GroupsDir})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := importSFTPGo(ctx, cfg.SFTPGo, acc); err != nil {
+		log.Fatal(err)
+	}
+	if u, p := os.Getenv("PAIRSRV_ADMIN_USER"), os.Getenv("PAIRSRV_ADMIN_PASSWORD"); u != "" {
+		created, err := acc.EnsureAdmin(ctx, u, p)
+		if err != nil {
+			log.Fatalf("PAIRSRV_ADMIN_USER: %v", err)
+		}
+		if created {
+			log.Printf("creado o administrador %q", u)
+		}
+	}
+	svc, err := pairing.NewService(ctx, cfg.Options, acc, st, states)
+	if err != nil {
+		log.Fatal(err)
+	}
+	acc.OnChange(svc.RequestReconcile)
 
-	// Reconciliación ao recibir avisos de SFTPGo e periódica: a periódica
-	// cubre os cambios que non xeran eventos (cartafoles), un Syncthing
-	// reiniciado, cambios feitos a man ou avisos perdidos.
+	// Reconciliación tras cada cambio de contas (OnChange, panel) e
+	// periódica: a periódica cubre as caducidades, un Syncthing reiniciado
+	// ou cambios feitos a man.
 	go func() {
 		for {
 			if err := svc.Reconcile(ctx); err != nil && ctx.Err() == nil {
@@ -127,23 +162,27 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/healthz", api)
-	web, err := pairing.NewWeb(svc, dir, cfg.Web)
+	web, err := pairing.NewWeb(svc, acc, cfg.Web)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if pairing.DevMode() {
 		log.Printf("aviso: modo de desenvolvemento (SYNCPLY_DEV=1): permítese http e as cookies van sen Secure")
 	}
+	if cfg.Files.Disabled {
+		log.Printf("web de ficheiros desactivada (files.disabled)")
+	} else {
+		fsvc := files.New(st)
+		wf := webfiles.New(web.Sessions(), acc.UserResources, fsvc, webfiles.Options{MaxUpload: cfg.Files.MaxUploadMB << 20})
+		web.EnableFiles(wf.Register)
+		go purgeTrash(ctx, acc, fsvc, time.Duration(cfg.Files.TrashDays)*24*time.Hour)
+		log.Printf("web de ficheiros en %s (papeleira: %d días)", webfiles.Prefix, cfg.Files.TrashDays)
+	}
 	if cfg.Admin.Disabled {
 		log.Printf("panel de administración desactivado (admin.disabled)")
 	} else {
-		panel, err := sftpgo.NewPanel(sftpgo.PanelConfig{APIURL: cfg.SFTPGo.APIURL,
-			HomesDir: cfg.Admin.HomesDir, GroupsDir: cfg.Admin.GroupsDir})
-		if err != nil {
-			log.Fatal(err)
-		}
-		web.EnableAdmin(panel)
-		log.Printf("panel de administración en /admin/ (usuarios en %s, grupos en %s)", cfg.Admin.HomesDir, cfg.Admin.GroupsDir)
+		web.EnableAdmin(acc.AdminBackend())
+		log.Printf("panel de administración en /admin/ (grupos en %s)", cfg.Admin.GroupsDir)
 	}
 	mux.Handle("/", web.Handler())
 	if *downloads != "" {
@@ -178,6 +217,16 @@ type config struct {
 	SFTPGo sftpgo.Config       `json:"sftpgo"`
 	Web    pairing.WebOptions  `json:"web"`
 	Admin  adminConfig         `json:"admin"`
+	Files  filesConfig         `json:"files"`
+}
+
+// filesConfig é a web de ficheiros (/ficheiros/). Activa por defecto: as
+// instalacións anteriores recíbena sen tocar a configuración (pairsrv ten
+// que ter montado o disco dos recursos na mesma ruta ca Syncthing).
+type filesConfig struct {
+	Disabled    bool  `json:"disabled,omitempty"`
+	MaxUploadMB int64 `json:"maxUploadMB,omitempty"` // por petición; por defecto 4096
+	TrashDays   int   `json:"trashDays,omitempty"`   // días na papeleira; por defecto 30
 }
 
 // adminConfig é o panel de administración (/admin/). Activo por defecto; as
@@ -185,7 +234,7 @@ type config struct {
 // contorno de desenvolvemento.
 type adminConfig struct {
 	Disabled  bool   `json:"disabled,omitempty"`
-	HomesDir  string `json:"homesDir,omitempty"`  // directorios persoais dos usuarios do panel
+	HomesDir  string `json:"homesDir,omitempty"`  // sen uso desde v0.6.0 (os usuarios do panel non teñen persoal); acéptase polas configuracións vellas
 	GroupsDir string `json:"groupsDir,omitempty"` // recursos dos grupos do panel
 }
 
@@ -198,13 +247,123 @@ func loadConfig(path string) (*config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if c.Admin.HomesDir == "" {
-		c.Admin.HomesDir = "/srv/sftpgo/data/usuarios"
+	if c.Files.MaxUploadMB <= 0 {
+		c.Files.MaxUploadMB = 4096
+	}
+	if c.Files.TrashDays <= 0 {
+		c.Files.TrashDays = 30
 	}
 	if c.Admin.GroupsDir == "" {
 		c.Admin.GroupsDir = "/srv/sftpgo/data/grupos"
 	}
 	return &c, nil
+}
+
+// adminPassword: `pairsrv admin-password [-db RUTA] NOME` crea o
+// administrador NOME ou cambia o seu contrasinal, lido da primeira liña da
+// entrada estándar. Pódese usar co servizo en marcha.
+func adminPassword(args []string) error {
+	fs := flag.NewFlagSet("admin-password", flag.ExitOnError)
+	dbPath := fs.String("db", ".dev/pairsrv/syncply.db", "base de datos de pairsrv")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return errors.New("uso: pairsrv admin-password [-db RUTA] NOME < contrasinal")
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	pass := strings.TrimRight(line, "\r\n")
+	if len([]rune(pass)) < 8 {
+		return errors.New("o contrasinal ten que ter polo menos 8 caracteres")
+	}
+	ctx := context.Background()
+	db, err := store.Open(ctx, *dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	acc, err := accounts.New(db.DB, accounts.Options{GroupsDir: "/srv"})
+	if err != nil {
+		return err
+	}
+	if err := acc.SetAdminPassword(ctx, fs.Arg(0), pass); err != nil {
+		return err
+	}
+	fmt.Printf("Gardado o contrasinal do administrador %s.\n", fs.Arg(0))
+	return nil
+}
+
+// purgeTrash baleira cada día o que leva máis de maxAge nas papeleiras dos
+// recursos.
+func purgeTrash(ctx context.Context, acc *accounts.Service, fsvc *files.Service, maxAge time.Duration) {
+	for {
+		list, err := acc.AllResources(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("papeleira: %v", err)
+		}
+		for _, r := range list {
+			n, err := fsvc.PurgeTrash(files.Resource{Path: r.Path}, maxAge)
+			if err != nil {
+				log.Printf("papeleira de %s: %v", r.SyncthingID, err)
+			} else if n > 0 {
+				log.Printf("papeleira de %s: borrados %d elementos antigos", r.SyncthingID, n)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
+}
+
+// importSFTPGo pasa as contas de SFTPGo a Syncply unha soa vez (instalacións
+// ata v0.5.x). Sen sección sftpgo, ou xa importado, non fai nada. Se SFTPGo
+// aínda non ten contas non se marca, e inténtase de novo no seguinte
+// arranque.
+func importSFTPGo(ctx context.Context, cfg sftpgo.Config, acc *accounts.Service) error {
+	if cfg.DB == "" {
+		return nil
+	}
+	if rec, err := acc.Imported(ctx, "sftpgo"); err != nil || rec != nil {
+		return err
+	}
+	if empty, err := acc.Empty(ctx); err != nil || !empty {
+		if err == nil {
+			log.Printf("aviso: xa hai contas en Syncply; non se importa SFTPGo")
+		}
+		return err
+	}
+	dir, err := sftpgo.Open(cfg)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	wctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	err = waitSFTPGo(wctx, dir)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("importando SFTPGo (%s): %w", cfg.DB, err)
+	}
+	data, err := dir.Export(ctx)
+	if err != nil {
+		return fmt.Errorf("lendo SFTPGo: %w", err)
+	}
+	if len(data.Users) == 0 && len(data.Groups) == 0 {
+		log.Printf("SFTPGo aínda non ten usuarios nin grupos: non se importa (volverase mirar no seguinte arranque)")
+		return nil
+	}
+	rec, err := acc.Import(ctx, data)
+	if err != nil {
+		return fmt.Errorf("importando SFTPGo: %w", err)
+	}
+	log.Printf("importado SFTPGo: %d usuarios, %d grupos, %d recursos, %d administradores; %d avisos",
+		rec.Users, rec.Groups, rec.Resources, rec.Admins, len(rec.Report))
+	for _, r := range rec.Report {
+		log.Printf("importación: %s", r)
+	}
+	return nil
 }
 
 // waitSFTPGo agarda a que SFTPGo cree a súa BD (primeiro arranque).

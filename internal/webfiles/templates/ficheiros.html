@@ -1,0 +1,82 @@
+{{define "ficheiros_head"}}{{template "head"}}{{template "barra_usuario" .}}
+{{if .Error}}<div class="msg errmsg">{{.Error}}</div>{{end}}
+{{if .Flash}}<div class="msg {{if .FlashOK}}okmsg{{else}}errmsg{{end}}">{{.Flash}}</div>{{end}}
+{{end}}
+
+{{define "ficheiros"}}{{template "ficheiros_head" .}}
+{{if not .Error}}
+<section>
+  <h2>Recursos</h2>
+  {{range .Resources}}
+  <div class="item entrada"><a class="name" href="/ficheiros/{{.ID}}/">{{template "ico_carpeta"}}{{.Label}}</a>
+    {{if not .Write}}<span class="tag">só lectura</span>{{end}}</div>
+  {{else}}<p class="muted">Aínda non tes ningún recurso. Pídello á persoa que administra o servidor.</p>{{end}}
+</section>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "carpeta"}}{{template "ficheiros_head" .}}
+<section>
+  <nav class="ruta" aria-label="Ruta"><a href="/ficheiros/">Recursos</a>{{range $i, $c := .Crumbs}}{{if lt (add1 $i) (len $.Crumbs)}}<span class="sep">/</span><a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}{{end}}</nav>
+  <div class="con-accions cabeceira">
+    <h2>{{.Title}}</h2>
+      <a class="icona" href="?zip=1" title="Descargar a carpeta (zip)">{{template "ico_descargar"}}<span class="sr">Descargar a carpeta (zip)</span></a>
+      {{if .Res.Write}}
+      <details class="accion">
+        <summary title="Nova carpeta">{{template "ico_novo"}}<span class="sr">Nova carpeta</span></summary>
+        <form method="post" action="{{.DirURL}}?accion=carpeta" class="panel">
+          <h3>Nova carpeta</h3>
+          <label for="nova">Nome</label>
+          <div class="flex"><input class="grow" type="text" id="nova" name="nome" maxlength="200" required autocomplete="off">
+            <button class="primary">Crear</button></div>
+        </form>
+      </details>
+      <details class="accion">
+        <summary title="Subir ficheiros">{{template "ico_subir"}}<span class="sr">Subir ficheiros</span></summary>
+        <form method="post" action="{{.DirURL}}?accion=subir" enctype="multipart/form-data" class="panel">
+          <h3>Subir ficheiros</h3>
+          <input type="file" name="ficheiro" multiple required>
+          <p class="muted">Se xa hai un ficheiro co mesmo nome, o novo gárdase como «nome (2)».</p>
+          <p><button class="primary">Subir</button></p>
+        </form>
+      </details>
+      {{end}}
+  </div>
+  {{if .Up}}<div class="item entrada"><a class="name" href="{{.Up}}">{{template "ico_carpeta"}}..</a></div>{{end}}
+  {{range .Entries}}
+  <div class="item entrada con-accions">
+    <div class="datos">
+      <a class="name" href="{{.URL}}"{{if not .Dir}} download{{end}}>{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}</a>
+      {{if .Conflict}}<span class="tag" title="Copia creada por Syncthing cando dous equipos cambiaron o mesmo ficheiro">conflito</span>{{end}}
+      <div class="muted">{{if not .Dir}}{{size .Size}} · {{end}}{{date .ModTime}}</div>
+    </div>
+    {{if $.Res.Write}}
+    <details class="accion">
+      <summary title="Renomear ou mover">{{template "ico_xestionar"}}<span class="sr">Renomear ou mover «{{.Name}}»</span></summary>
+      <div class="panel manage">
+        <form method="post" action="{{.Act}}?accion=renomear">
+          <h3>Renomear</h3>
+          <div class="flex"><input class="grow" type="text" name="nome" value="{{.Name}}" maxlength="200" required autocomplete="off" aria-label="Novo nome">
+            <button>Renomear</button></div>
+        </form>
+        <form method="post" action="{{.Act}}?accion=mover">
+          <h3>Mover a outra carpeta</h3>
+          <label>Carpeta de destino dentro do recurso (p. ex. <code>/</code> ou <code>/Documentos/2026</code>)</label>
+          <div class="flex"><input class="grow" type="text" name="destino" value="/{{$.Dir}}" required autocomplete="off" aria-label="Carpeta de destino">
+            <button>Mover</button></div>
+        </form>
+      </div>
+    </details>
+    <details class="accion perigo">
+      <summary title="Levar á papeleira">{{template "ico_borrar"}}<span class="sr">Levar «{{.Name}}» á papeleira</span></summary>
+      <form method="post" action="{{.Act}}?accion=borrar" class="panel">
+        <h3>Levar á papeleira</h3>
+        <p class="muted">Deixa de estar en todos os equipos. Garda unha copia na papeleira do servidor durante un tempo.</p>
+        <button class="danger">Levar á papeleira</button>
+      </form>
+    </details>
+    {{end}}
+  </div>
+  {{else}}<p class="muted">Esta carpeta está baleira.</p>{{end}}
+</section>
+{{template "foot"}}{{end}}

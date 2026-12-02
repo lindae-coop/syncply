@@ -3,6 +3,7 @@ package pairing
 import (
 	"context"
 	"errors"
+	"github.com/lindae-coop/syncply/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -105,7 +106,12 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{st: newFakeST(), snap: snap, clock: time.Unix(1_700_000_000, 0)}
 	opts := Options{ServerAddresses: []string{"tcp://srv:22000"}, MaxDevicesPerUser: 2}
-	svc, err := NewService(context.Background(), opts, StaticDirectory{snap}, e.st, filepath.Join(t.TempDir(), "state.json"))
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "syncply.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc, err := NewService(context.Background(), opts, StaticDirectory{snap}, e.st, SQLStore{db.DB})
 	if err != nil {
 		t.Fatal(err)
 	}

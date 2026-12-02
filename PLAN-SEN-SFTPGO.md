@@ -1,0 +1,231 @@
+# Plan: Syncply sen SFTPGo
+
+**Decisión do usuario (2026-12-02):** pairsrv substitúe SFTPGo e pasa a ser o servidor completo: contas, grupos, recursos, web de ficheiros e, máis adiante, outras funcións. Descarta o fork de [PLAN-SFTPGO.md](PLAN-SFTPGO.md). Requisito: **a arquitectura ten que facilitar ampliacións futuras.**
+
+O cliente `syncply` e a API pairsrv ↔ cliente non cambian. Os IDs de carpeta (`sftpgo-home-<usuario>`, `sftpgo-folder-<nome>`) consérvanse, así que ningún equipo ten que vincular de novo.
+
+Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2,5 d + editor 2–3 d + ligazóns públicas 3–4 d.
+
+## Onde o deixamos (2026-12-02)
+
+**Feitos os pasos 1–6** (detalle en cada paso, máis abaixo). Todo pasa `make test` e `make demo`. **Non publicar ningunha versión ata rematar o paso 7:** os contrasinais xa viven en Syncply e SFTPGo xa non se publica.
+
+**Seguinte: paso 7 (despregamento e v0.6.0).**
+1. Probar a pila de `deploy/` enteira en local con `*.localhost` e a CA interna de Caddy, **actualizando desde v0.5.x**: arrancar a v0.5.x con usuarios e equipos vinculados, cambiar á imaxe nova e comprobar importación, HTTPS nos dous dominios, `/ficheiros/`, vinculación e sincronización. Comprobar tamén unha instalación nova (administrador desde `.env`).
+2. Decidir se na v0.6.0 o servizo `sftpgo` de `deploy/compose.yaml` queda parado (o plan di «parado e sen dominio», para poder volver atrás), e que fai `make setup-sftpgo`.
+3. Cambios no stack do hosting (repo `hosting-podman`, `stacks/syncply`): montar `/srv/sftpgo/data` en pairsrv, levar `nube.lindae.eu` a pairsrv, definir `PAIRSRV_ADMIN_USER`/`PASSWORD`.
+4. Notas da versión (o que cambia para usuarios e administradores; ligazóns compartidas de SFTPGo que deixan de funcionar; `make admin-password`), etiqueta `v0.6.0`.
+
+**Pendentes menores apuntados nos pasos:** mostrar no panel o informe da importación (está en `settings`, clave `sftpgo_import`); restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
+
+**Despois:** paso 8 (previsualización, editor, miniaturas, ligazóns públicas), paso 9 (WebDAV, opcional) e a v0.7.0 que quita SFTPGo do todo (`internal/sftpgo` agás o importador se se segue soportando v0.5.x, `setup-sftpgo`, a API interna `-hook-listen`, o grupo `syncthing`, `pairing.SFTPGoVersion` e `pe.html`, o servizo `sftpgo` dos compose, as variables `SFTPGO_*` de `.env` con migración).
+
+**Contorno de desenvolvemento:** `make demo`/`make fresh` preparan SFTPGo e arrancan pairsrv despois (cada demo é unha proba de actualización). Como borran `.dev`, antes de probar copiar o contorno con `podman unshare cp -a .dev <copia>` e restauralo despois. No `.dev` do usuario o contrasinal de alice cambiouse no panel (non é o de proba); bob si ten o de proba.
+
+## Arquitectura
+
+### Principios
+
+1. **Un núcleo de dominio sen HTTP.** Todo o que fan a web, WebDAV ou as ligazóns públicas pasa por operacións en Go (`files.Service`, `accounts.Service`). Unha interface nova (API REST, WebDAV, app móbil) é só un adaptador máis.
+2. **Unha soa BD SQLite** (`modernc.org/sqlite`, sen CGO, xa é dependencia) con **migracións numeradas embebidas** (`internal/store/migrations/NNNN_*.sql` + táboa `schema_version`). Cada ampliación engade a súa migración. É o mecanismo que esixe a regra «migracións entre versións».
+3. **As costuras actuais mantéñense:** `pairing.Directory`, `pairing.PasswordChecker` e `pairing.AdminBackend` xa illan a SFTPGo. A nova implementación substitúe `internal/sftpgo` sen tocar `pairing.Service`.
+4. **Avisos en proceso:** os cambios de contas e recursos chaman a `Service.RequestReconcile()` (bus de eventos interno, `internal/events`). Desaparece o xestor de eventos HTTP e chegan tamén os cambios de recursos, que en SFTPGo non chegaban.
+5. **Rexistros para os formatos:** miniaturas, previsualizacións e editores rexístranse por tipo (ver «Visores»). Un formato novo é un ficheiro novo, sen tocar a web.
+6. **Todo acceso ao disco pasa por `os.Root`** (un por recurso), para non saír nunca da raíz, tampouco por ligazóns simbólicas.
+
+### Paquetes
+
+| Paquete | Responsabilidade |
+|---|---|
+| `internal/store` | Abre a BD, aplica as migracións, transaccións. Sen lóxica de dominio |
+| `internal/accounts` | Usuarios, grupos, recursos, concesións, contrasinais (argon2id; verifica bcrypt/argon2id importados e rehashéaos ao entrar), administradores, límite de intentos. Implementa `Directory`, `PasswordChecker` e `AdminBackend`. Interface `Authenticator` para engadir OIDC/LDAP no futuro |
+| `internal/files` | Operacións sobre un recurso: listar, ler (con Range), escribir atómico, crear carpeta, renomear, mover á papeleira. Filtro único dos ficheiros internos de Syncthing. Despois de cada escritura, `POST /rest/db/scan?folder=…&sub=…` (propagación en ~1 s, sen esperar polo `fsWatcherDelayS`) |
+| `internal/files/view` | Rexistro de visores: `Thumbnailer`, `Previewer`, `Editor` (ver abaixo) |
+| `internal/shares` | Ligazóns públicas (ver avaliación) |
+| `internal/webcore` | Sesións, CSRF/`Origin`, render de modelos, cabeceiras de seguridade, `internal/brand`. Sae de `internal/pairing/web.go` e é común á web de usuarios, ao panel e ás ligazóns públicas |
+| `internal/webfiles` | Web de ficheiros (HTML no servidor, sen JS obrigatorio, coma a web do cliente) |
+| `internal/pairing` | Vinculación, equipos, reconciliación (non cambia agás a orixe dos datos) e a web do código, que pasa a ser unha sección máis da web de usuario |
+| `internal/sftpgo` | Só o **importador** (lectura en só lectura da BD de SFTPGo). Desaparece cando xa non se soporte a actualización desde v0.5.x |
+| `internal/webdav` (opcional) | Adaptador `golang.org/x/net/webdav.FileSystem` sobre `files.Service` |
+
+### Modelo de datos (primeira migración)
+
+- `users`: `id`, `name` (único), `password_hash`, `disabled`, `expires_at`, `web_allowed`, `created_at`.
+- `admins`: `name`, `password_hash`. Substitúen as credenciais do admin de SFTPGo no panel.
+- `groups`: `id`, `name`, `description`.
+- `group_members`: `group_id`, `user_id`.
+- `resources`: `id`, `name`, `path` (absoluta no disco), `syncthing_id` (único e estable; os importados conservan o actual e os novos levan `syncply-<aleatorio>`), `kind` (`home`/`shared`).
+- `grants`: `resource_id`, `subject_type` (`user`/`group`), `subject_id`, `perm` (`read`/`write`). Hoxe só se usa `write` por grupo e `write` do persoal. Con `read` quedaría preparado un recurso só web, sen Syncthing, se algún día se quere.
+- `pairing_users`, `devices`: o actual `state.json` (segredo TOTP, último contador, bloqueos, equipos e tokens). `state.json` impórtase unha vez e renoméase a `state.json.migrado`.
+- `shares`, `shares_access`: ver «Ligazóns públicas».
+- `settings`: clave/valor para opcións que cambia o admin desde o panel (p. ex. caducidade máxima das ligazóns).
+
+**Regra de oferta en Syncthing:** un usuario activo con `web_allowed` recibe os recursos nos que ten `write`. É a decisión actual, pero xa sen a lóxica de subrutas de SFTPGo.
+
+### Ficheiros internos e papeleira
+
+- **Ocultos sempre**, en cada compoñente da ruta: `.stfolder`, `.stversions`, `.stignore`, `.syncthing.*.tmp`, `~syncthing~*`. Os `*.sync-conflict-*` vense, cunha marca.
+- **Escritura atómica:** temporal `.syncthing.<nome>.tmp` no mesmo directorio e `rename`. Syncthing ignora os seus propios temporais (*verificar en 2.1.7*).
+- **Papeleira propia.** O que borra ou sobrescribe a web móvese a `<datos>/.papeleira/<recurso>/…`, no mesmo sistema de ficheiros e fóra do recurso, e púrgase despois de N días. Motivo: o versionado de Syncthing do servidor só garda as versións que chegan doutros equipos, non os cambios locais. Sen papeleira, un borrado desde a web sería irreversible e propagaríase a todos os equipos.
+
+### Dominios
+
+- `nube.*` (antes SFTPGo) pasa a ser a web de usuario: ficheiros, código de vinculación e equipos. Tamén serve as ligazóns públicas.
+- `syncply.*` segue servindo a API dos clientes, o descubrimento e o relay. Os textos de vinculación xa emitidos seguen valendo.
+- Un único proceso pairsrv con rutas por `Host`, ou ambos dominios co mesmo contido: decidir no paso 6.
+
+## Avaliacións das funcionalidades
+
+### 1. Miniaturas — **si, para imaxes comúns (2–3 d)**
+
+- **Formatos sen CGO:** JPEG, PNG e GIF (biblioteca estándar) e WebP e BMP (`golang.org/x/image`). Redimensionado con `x/image/draw` (`ApproxBiLinear`, rápido abonda para 256 px).
+- **Orientación EXIF:** a biblioteca estándar non a aplica. Hai que ler a etiqueta 0x0112 cun lector mínimo propio (~60 liñas) para que as fotos do móbil non saian xiradas.
+- **Servidor pequeno:**
+  - antes de descodificar, `image.DecodeConfig` e rexeitar se pasa de 50 Mpx: evita as bombas de descompresión, e unha foto de 48 Mpx en RGBA son ~190 MB;
+  - semáforo de 1–2 xeracións simultáneas;
+  - xeración só cando se pide.
+- **Caché fóra dos recursos:** `<estado>/miniaturas/<sha256(syncthing_id, ruta, tamaño, mtime)>.jpg`. Dentro dun recurso, Syncthing sincronizaría a caché. Purga por tamaño total (LRU por data de acceso).
+- **Fóra de momento:**
+  - HEIC (fotos de iPhone): non hai descodificador en Go puro; necesita libheif (CGO) ou unha ferramenta externa;
+  - vídeo: necesita `ffmpeg`;
+  - PDF: necesita `pdftoppm` ou MuPDF.
+- **Ampliación:** un `Thumbnailer` que chame a un executable externo, activable na configuración se a imaxe o inclúe. A interface xa o permite.
+- **Interface:** vista en grade opcional na carpeta (`?vista=grade`) e `<img loading="lazy">`, sen JS.
+
+### 2. Previsualización — **si (1,5–2,5 d)**
+
+- Imaxes, PDF, audio e vídeo: o navegador xa sabe mostralos. Abonda servilos `inline` con `http.ServeContent`, que soporta Range (necesario para avanzar nos vídeos), nunha páxina con `<img>`, `<embed>`/ligazón, `<audio>` ou `<video>`.
+- Texto: no servidor, escapado nun `<pre>`, cun límite (p. ex. 1 MiB) e só se é UTF-8 válido sen NUL. Se non, «non se pode previsualizar» e descarga.
+- **O risco principal é XSS gardado:** servir contido dos usuarios na mesma orixe ca a web.
+  - Lista permitida de tipos `inline`. HTML, SVG, XML e calquera outro tipo descárganse sempre (`attachment`).
+  - En toda resposta de contido: `X-Content-Type-Options: nosniff` e `Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'`. Co `sandbox`, mesmo un SVG aberto directamente non executa scripts nin usa a sesión.
+  - Mellora futura: servir o contido bruto desde unha orixe separada, con URL asinadas de curta duración.
+- O mesmo rexistro `Previewer` permite engadir máis adiante Markdown renderizado (goldmark + sanitizador) ou CSV coma táboa.
+
+### 3. Editor de texto plano — **si, con control de conflitos (2–3 d)**
+
+- **`<textarea>` e formulario POST sen JS**, coma o resto das webs. Editores avanzados (CodeMirror…) quedan para despois como mellora progresiva.
+- **Que se pode editar:** lista de extensións (`.txt .md .csv .json .yaml .yml .toml .ini .conf .log .xml .html .css .js .sh`…) + UTF-8 válido + sen NUL + ≤ 1 MiB. Só con permiso `write`.
+- **Conflitos (o máis importante):** mentres alguén edita na web, outro equipo pode cambiar o mesmo ficheiro por Syncthing.
+  - O formulario leva o SHA-256 da versión cargada. Ao gardar, se o ficheiro cambiou no disco, non se sobrescribe: mostra o conflito e ofrece gardar coma `nome (copia web AAAA-MM-DD HHMM).ext`.
+  - Sobrescribir pasa pola papeleira e pola escritura atómica.
+- **Fidelidade ao ficheiro:** os navegadores envían o `<textarea>` con saltos CRLF (especificación HTML). Antes de gardar hai que restaurar o estilo orixinal (LF ou CRLF), o BOM e o salto final; se non, cada edición cambiaría todo o ficheiro en todos os equipos.
+- Crear un ficheiro de texto novo reutiliza o mesmo editor.
+
+### 4. Ligazóns públicas con caducidade — **si; é a principal función de SFTPGo que se perdía (3–4 d)**
+
+- **Modelo `shares`:** `id`, `token_hash` (SHA-256; o token, de 128 bits aleatorios en base64url, só se mostra unha vez ao crealo), `resource_id`, `path`, `kind` (`file`/`dir`), `created_by`, `created_at`, `expires_at` (**obrigatoria**), `password_hash` (opcional), `max_downloads` (opcional), `downloads`, `last_access`, `revoked_at`. Sen `allow_upload` de momento; queda como ampliación con outra migración.
+- **Ao crear:** caducidade por defecto 7 días e máximo configurable polo admin en `settings` (p. ex. 30 días). Hai que ter `write` no recurso (ou un permiso futuro `share`, previsto no enum de `grants`).
+- **En cada acceso** compróbase:
+  - que a ligazón non caducou nin se revogou, nin chegou ao máximo de descargas;
+  - que **quen a creou segue activo e con acceso ao recurso** (sacalo do grupo mata as súas ligazóns);
+  - que a ruta segue existindo dentro da raíz (`os.Root`).
+- **Ruta `/p/<token>`.**
+  - Ficheiro: páxina con nome, tamaño e Descargar (e previsualización, se existe).
+  - Carpeta: listaxe de só lectura e descarga en `.zip` en streaming (`archive/zip`, sen temporais).
+- **Seguridade:** é a primeira superficie anónima.
+  - Límite de intentos por IP no contrasinal e nos tokens descoñecidos.
+  - `X-Robots-Tag: noindex`.
+  - `Referrer-Policy: same-origin`, non `no-referrer`, que rompe a comprobación de `Origin` (ver CLAUDE.md).
+  - As mesmas cabeceiras de contido ca a previsualización.
+  - Token descoñecido → 404 xenérico.
+- **Xestión:**
+  - cada usuario ve e revoga as súas ligazóns na web;
+  - o admin ve todas no panel;
+  - limpeza periódica das caducadas.
+- O zip de carpetas grandes pode cargar un servidor pequeno: limitar o tamaño total (configurable) e unha descarga simultánea por ligazón.
+
+## Pasos
+
+Cada paso remata con algo verificable e mantén `make demo` funcionando.
+
+### 1. `internal/store` e importación de `state.json` (1–2 d) — **feito (2026-12-02)**
+- BD `<estado>/syncply.db`, migracións e `schema_version`. `pairing.Store` sobre SQLite; importación única de `state.json`.
+- **Verificar:** probas de migración desde BD baleira e desde `state.json` real; `make demo`.
+- **Feito:**
+  - `internal/store`: SQLite en modo WAL, unha conexión, ficheiros con 0600 (tamén `-wal`/`-shm`); migracións consecutivas e transaccionais; rexeita unha BD cun esquema máis novo.
+  - `pairing.StateStore` (`SQLStore`; `JSONStore` só para importar). O servizo segue co estado en memoria e `Save` reescribe as táboas nunha transacción, con `context.WithoutCancel`.
+  - `pairsrv -db` (por defecto `syncply.db` no directorio de `-state`, así que compose non cambia).
+  - Verificado no contorno de desenvolvemento co `state.json` real: importáronse 2 usuarios, 2 equipos e 3 carpetas, os equipos seguen no Syncthing do servidor tras reconciliar, e un segredo novo mantense tras reiniciar.
+  - **Pendente:** `make demo` completo (borra `.dev`).
+
+### 2. `internal/accounts` (2–3 d) — **feito (2026-12-02)**
+- Modelo, argon2id, verificación de bcrypt (`$2a$`/`$2y$`) e argon2id PHC de SFTPGo, límite de intentos, `Directory`/`PasswordChecker`/`AdminBackend`, eventos → `RequestReconcile`.
+- **Verificar:** as probas actuais do panel e da web pasan coa nova implementación.
+- **Feito:**
+  - Migración 0002: `users`, `admins`, `groups`, `group_members`, `resources` (`home`/`shared`, `syncthing_id` estable), `grants` (`read`/`write`; *triggers* borran os permisos dun usuario ou grupo borrado). Datas en ms.
+  - Contrasinais: argon2id (19 MiB, t=2, p=1) en PHC; verifica bcrypt e argon2id de SFTPGo (ata 256 MiB) e rehashéaos ao entrar; como moito 2 cálculos simultáneos; un usuario inexistente custa o mesmo tempo.
+  - O límite de intentos xa o fai a web (`locked`/`failed`); non se duplica.
+  - Grupos novos: recurso `<groupsDir>/<nome>` con ID `syncply-<aleatorio>`. O directorio créao o Syncthing do servidor. Borrar un usuario borra o seu recurso persoal (só a entrada, non os ficheiros).
+  - Administradores: `EnsureAdmin` (primeiro arranque, só se non hai ningún) e `SetAdminPassword`. A sesión non caduca pola API (a web pécha por inactividade).
+  - `OnChange` para avisar a pairing (o panel xa pedía a reconciliación; servirá ao importador e á web de ficheiros).
+  - Proba de integración (`internal/accounts/web_test.go`): panel → web do usuario → vinculación → Syncthing (falso), con altas, cambios de grupo, contrasinal, borrados e erros mostrados no panel.
+  - Dependencia nova: `golang.org/x/crypto` v0.59.0.
+  - **Aínda sen conectar en `cmd/pairsrv`** (vai co importador do paso 3). Para os pasos 3/6: quitar o campo do segundo factor de SFTPGo dos formularios de login e o prefixo «SFTPGo:» das mensaxes do panel.
+
+### 3. Importador desde SFTPGo (2–3 d) — **feito (2026-12-02)**
+- Na primeira arrancada da versión nova, se `pairsrv.json` ten `sftpgo` e a BD non ten contas: importar usuarios (hash, estado, caducidade; os que non podían entrar no WebClient pasan a `web_allowed=false`), administradores, grupos, cartafoles, asignacións e persoais.
+- **Só se importan coma `write` os recursos que hoxe se ofrecen.** O resto (permisos parciais, non locais, cifrados) vai a un **informe de importación** no rexistro e no panel, para que o admin decida.
+- Hai que verificar o formato real de `users.password` e `admins.password` na 2.7.6. Os hashes doutros formatos (pbkdf2, crypt) quedan marcados para restablecer.
+- **Verificar:** importar `dev/sftpgo-demo.json` carga os mesmos recursos que o `Snapshot` actual e cos mesmos IDs; entrar co contrasinal antigo funciona e rehashéao.
+- **Feito:**
+  - `sftpgo.Directory.Export` → `accounts.Import` (unha transacción; marca `sftpgo_import` na táboa `settings`, migración 0003, co informe). Só nunha BD sen contas e unha vez. Se SFTPGo aínda non ten usuarios nin grupos, non marca e volve mirar no seguinte arranque.
+  - Regras: os recursos e a resolución de conflitos son os mesmos ca `Snapshot` (gaña a primeira ruta por orde de usuario). Un cartafol de grupo concédese ao grupo só se se ofrecía a **todos** os membros; se non, a cada usuario que o tiña (nunca máis acceso). Grupo sen membros: decide o propio grupo. Non se importan o grupo `syncthing`, os grupos de tipo pertenza nin os administradores desactivados, con rol ou sen `*`.
+  - Verificado en 2.7.6: contrasinais `$2a$10$` (bcrypt) tanto en `users` coma en `admins`.
+  - Proba `TestExportImportSameSnapshot`: a instantánea de SFTPGo e a de Syncply despois de importar son **idénticas** (IDs e rutas) nun contorno con casos difíciles (permiso de membro máis restritivo, `%username%`, grupo sen membros, cartafol dun usuario, só lectura, non local, desactivados, caducados, sen web).
+  - `pairsrv` usa `accounts` (Directory, contrasinais, panel). `PAIRSRV_ADMIN_USER`/`PAIRSRV_ADMIN_PASSWORD` crean o primeiro administrador se non hai ningún (despois de importar). `admin.homesDir` acéptase pero xa non se usa.
+  - Panel: **Desactivar/Activar** usuario (o equipo perde e recupera o acceso sen volver vincular).
+  - `make demo`/`make fresh`: preparan SFTPGo e **despois** arrancan pairsrv, así cada demo é unha proba de actualización desde v0.5.x. A demo desactiva a bob desde o panel de Syncply (antes en SFTPGo).
+  - Verificado: o contorno de desenvolvemento existente (v0.5.x + paso 1) importa 2 usuarios, 2 grupos, 3 recursos e o admin, e Syncthing queda igual (mesmas carpetas, rutas e equipos); bob e o admin entran cos contrasinais de SFTPGo; `make demo` pasa completo.
+  - **Non publicar ningunha versión entre este paso e o 7:** desde aquí os contrasinais cambiados no panel xa non chegan ao WebClient de SFTPGo, e «Os meus ficheiros» segue apuntando a el ata o paso 5/6.
+  - Pendente: mostrar o informe no panel (hoxe só no rexistro; queda gardado en `settings`).
+
+### 4. `internal/webcore` (1 d) — **feito (2026-12-02)**
+- Extraer sesións, CSRF, render e cabeceiras de `internal/pairing/web.go` e `admin.go`.
+- **Verificar:** probas actuais sen cambios de comportamento.
+- **Feito:**
+  - `webcore.Guard` (CSP, nosniff, sen marcos, no-store, `Referrer-Policy: same-origin`, POST só da mesma orixe), `Sessions[T]` (cookie HttpOnly/SameSite=Strict/Secure, caducidade por inactividade, `Valid` opcional, flash), `Throttle`, `DevMode`, `RandToken`.
+  - `Templates`: deseño común (`head`, `foot`, iconas `ico_*`) en `internal/webcore/templates/base.html` e función `date`. O pé ten un bloque opcional `pe_extra`: a atribución de SFTPGo vive en `internal/pairing/templates/pe.html` e marchará co paso 7 sen tocar `webcore`.
+  - A web dos usuarios e o panel usan `webcore` (desaparecen as dúas copias de sesións e bloqueos). As probas de `pairing`, `accounts` e `pairsrv` pasan sen cambios; probas propias de `webcore`.
+  - O cliente (`internal/client`) segue coa súa web; pódese pasar a `webcore` máis adiante se compensa.
+
+### 5. `internal/files` + web de ficheiros básica (4–6 d) — **feito (2026-12-02)**
+- Listar, descargar (Range), subir (multipart en streaming a temporal, sen límite de memoria), crear carpeta, renomear, mover, papeleira, descargar carpeta en zip, filtro de ficheiros internos e `scan` despois de escribir.
+- **Verificar:** probas de `os.Root` (`..`, ligazóns simbólicas cara a fóra), subida de 1 GB cun servidor con pouca memoria, o ficheiro subido chega a un cliente da demo en ~2 s, e un borrado vai á papeleira.
+- **Feito:**
+  - `internal/files`: todo por `os.Root` (Go 1.27: `Link`, `Rename`, `MkdirAll`, `RemoveAll`). Rutas validadas por compoñente; os nomes internos de Syncthing nin se ven nin se aceptan; nomes novos sen `/ \ < > : " | ? *` nin punto ou espazo final (Windows). Subida a `.syncthing.web-<aleatorio>.tmp` + `Link` ao nome final (nunca sobrescribe; «nome (2).ext»). Mover/renomear non sobrescriben (comprobación antes do `rename`: pode haber unha carreira mínima). Zip en streaming.
+  - **Papeleira dentro do recurso** (`.stversions/papeleira/<AAAAMMDD-HHMMSS>-<aleatorio>/<ruta orixinal>`), non fóra coma dicía o plan: mesmo sistema de ficheiros, todo dentro de `os.Root`, e Syncthing non sincroniza `.stversions` (verificado). Purga diaria (`files.trashDays`, 30 por defecto). Pendente: restaurar desde a web.
+  - Escaneo de Syncthing (`stapi.Scan`, `POST /rest/db/scan?folder=&sub=`) despois de cada cambio, sen esperar.
+  - `internal/webfiles` en `/ficheiros/` coa sesión da web dos usuarios (`pairing.Web.EnableFiles`/`Sessions`): índice de recursos (marca «só lectura»), carpetas con ruta, descarga (sempre `attachment` + `application/octet-stream`; a vista previa será o paso 8), zip, subir varios ficheiros, nova carpeta, renomear, mover (ruta de destino escrita), levar á papeleira. Os recursos `read` vense sen accións. Prazos de 2 h nas transferencias (`ResponseController`), límite por subida `files.maxUploadMB` (4096). A ligazón «Os meus ficheiros» e a navegación da páxina principal levan a `/ficheiros/` (xa non ao WebClient de SFTPGo).
+  - `pairsrv` monta o disco dos recursos (`/srv/sftpgo/data`) en `compose.yaml` e `deploy/compose.yaml`. **O stack do hosting tamén o ten que montar.**
+  - Verificado: probas de seguridade (`..` codificado, ligazóns cara a fóra tamén intermedias, recursos doutro usuario, outra orixe, só lectura, límite de tamaño, conta desactivada); no contorno: subido pola web chega aos dous clientes en 1,4–2 s (antes ~13 s), a papeleira borra nos clientes en 1,4 s e non chega a eles; capturas en Chromium (ordenador e móbil); a CSP bloquea `fetch`. `make demo` ten un paso novo (subida pola web → 3 clientes, 2 s).
+  - Sen verificar: subida de 1 GB cun servidor con pouca memoria (o código non garda o corpo en memoria: `MultipartReader` + `io.Copy`).
+
+### 6. Web de usuario unificada e dominios (1–2 d) — **feito (2026-12-02)**
+- Inicio con «Os meus ficheiros», «Vincular un equipo» e «Os meus equipos».
+- `nube.*` → pairsrv. `web.filesURL` deixa de usarse; pola migración, aceptala e ignorala.
+- **Feito:**
+  - Rutas: `/` (entrada; con sesión → `/ficheiros/`, ou `/vincular` se a web de ficheiros está desactivada), `/vincular` (descarga, texto e código; a única con recarga automática), `/equipos` (recursos, equipos, revogar; volve aquí tras revogar). Barra común con pestanas (`barra_usuario` en `internal/webcore/templates/base.html`), a mesma en `/ficheiros/`.
+  - Sen o campo do segundo factor de SFTPGo nos dous formularios de entrada; textos sen SFTPGo. O pé di agora que Syncply importa as contas de SFTPGo (atribución ata o paso 7).
+  - `/web/…` (ligazóns gardadas do WebClient) → `/`. As ligazóns compartidas de SFTPGo deixan de funcionar.
+  - `deploy/Caddyfile`: os dous dominios → pairsrv; SFTPGo xa non se publica. `web.filesURL`/`SYNCPLY_FILES_URL` só se usan se a web de ficheiros está desactivada (quitada de `deploy/compose.yaml`).
+  - Instalación nova: `PAIRSRV_ADMIN_USER`/`PASSWORD` (en compose, os `SFTPGO_ADMIN_*` de `.env`) crean o primeiro administrador. `pairsrv admin-password [-db] NOME` (+ `make admin-password U=…` en `deploy/`) crea ou cambia administradores (a WebAdmin xa non se publica).
+  - `stproto` le o código en `/vincular`. Verificado: probas, `make demo`, capturas en Chromium (`/vincular`, `/equipos`, móbil), entrada → `/ficheiros/`, `/web/client/files` → `/ficheiros/`, `deploy/compose.yaml` válido. **Sen verificar:** a pila de `deploy/` enteira con Caddy (faise no paso 7, coa actualización desde v0.5.x).
+
+### 7. Migración do despregamento (2 d)
+- **v0.6.0:** compose con pairsrv servindo `nube.*`. SFTPGo segue no compose **parado e sen dominio** para poder volver atrás (a súa BD non se toca). Nas notas da versión: o que se cambie despois perderíase ao volver atrás.
+- Stack do hosting (`hosting-podman`): mesmos cambios (outro repositorio).
+- **v0.7.0:** retirar SFTPGo de compose, `setup-sftpgo`, o grupo `syncthing`, `pairing.SFTPGoVersion` e a atribución do pé. Isto último porque xa non se ofrece SFTPGo pola rede.
+- **Verificar:** `make` cunha instalación v0.5.x real (volumes de SFTPGo e pairsrv) → v0.6.0: os clientes seguen vinculados e sincronizando sen tocar nada, e os usuarios entran co contrasinal de sempre.
+
+### 8. Funcionalidades avaliadas (8,5–12,5 d, en calquera orde)
+Previsualización → editor → miniaturas → ligazóns públicas. Cada unha cos seus «Verificar» en Chromium/Puppeteer, coma a web do cliente.
+
+### 9. (Opcional) WebDAV (1–2 d)
+Só se alguén o pide: montar unidades sen o cliente.
+
+## Riscos
+
+- **Seguridade:** agora somos responsables do servidor de ficheiros, do almacenamento de contrasinais e das ligazóns anónimas. Antes da v0.6.0, revisión de seguridade (`/security-review`) dos pasos 2, 5 e das ligazóns.
+- **Funcións que se perden:** SFTP/FTP, OIDC/LDAP, cotas, auditoría e o *defender*. Recuperables polas interfaces previstas se fan falta.
+- **Retrocesos de versión:** só son seguros entre v0.6.0 e v0.5.x mentres a BD de SFTPGo siga intacta.

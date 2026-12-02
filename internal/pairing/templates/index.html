@@ -1,15 +1,8 @@
-{{define "index"}}{{template "head"}}
+{{/* Web dos usuarios: /vincular (código, con recarga automática para que
+     o código estea sempre ao día) e /equipos (recursos e equipos). */}}
+{{define "vincular"}}{{template "head"}}
 <meta http-equiv="refresh" content="{{.CodeLeft}}">
-</head>
-<body>
-<header class="barra"><div class="envoltorio">
-  <a class="marca" href="/"><img src="/static/logo.svg" alt="Syncply" width="76" height="76"></a>
-  <h1>Sincronización de ficheiros</h1>
-  <span class="who">{{.User}}</span>
-  {{with .FilesURL}}<a class="boton principal" href="{{.}}">Ver os meus ficheiros na nube</a>{{end}}
-  <form method="post" action="/logout" class="inline"><button>Saír</button></form>
-</div></header>
-<main>
+{{template "barra_usuario" .}}
 {{if .Flash}}<div class="msg {{if .FlashOK}}okmsg{{else}}errmsg{{end}}">{{.Flash}}</div>{{end}}
 
 <section class="solta">
@@ -36,6 +29,12 @@
     </li>
   </ol>
 </section>
+<p class="muted">Xa vinculaches este equipo? Mira os teus equipos en <a href="/equipos">Equipos</a>.</p>
+<script src="/static/copy.js"></script>
+{{template "foot"}}{{end}}
+
+{{define "equipos"}}{{template "head"}}{{template "barra_usuario" .}}
+{{if .Flash}}<div class="msg {{if .FlashOK}}okmsg{{else}}errmsg{{end}}">{{.Flash}}</div>{{end}}
 
 <section>
   <h2>Recursos que se sincronizan</h2>
@@ -44,9 +43,8 @@
   {{else}}
   <p class="muted">A túa conta non ten ningún recurso que se poida sincronizar (fai falta permiso de escritura).</p>
   {{end}}
-  {{with .FilesURL}}
-  <p><a class="boton principal" href="{{.}}">Abrir os meus ficheiros na nube</a></p>
-  {{end}}
+  {{if .FilesWeb}}<p><a class="boton principal" href="/ficheiros/">Ver os meus ficheiros</a></p>
+  {{else}}{{with .FilesURL}}<p><a class="boton principal" href="{{.}}">Abrir os meus ficheiros na nube</a></p>{{end}}{{end}}
 </section>
 
 <section>
@@ -67,19 +65,9 @@
   <p class="muted">Aínda non vinculaches ningún equipo.</p>
   {{end}}
 </section>
-<script src="/static/copy.js"></script>
 {{template "foot"}}{{end}}
 
-{{define "revoke"}}{{template "head"}}
-</head>
-<body>
-<header class="barra"><div class="envoltorio">
-  <a class="marca" href="/"><img src="/static/logo.svg" alt="Syncply" width="76" height="76"></a>
-  <h1>Sincronización de ficheiros</h1>
-  <span class="who">{{.User}}</span>
-  <form method="post" action="/logout" class="inline"><button>Saír</button></form>
-</div></header>
-<main>
+{{define "revoke"}}{{template "head"}}{{template "barra_usuario" .}}
 <section>
   <h2>Revogar «{{.Revoke.Name}}»</h2>
   <p>Este equipo deixará de sincronizar ao momento: xa non recibirá nin enviará cambios, nin co servidor nin cos teus outros equipos. Os ficheiros que xa ten gardados quedan nel.</p>
@@ -89,7 +77,7 @@
     <input type="hidden" name="device" value="{{.Revoke.ID}}">
     <input type="hidden" name="confirm" value="1">
     <button class="danger">Revogar o equipo</button>
-    <a href="/">Cancelar</a>
+    <a href="/equipos">Cancelar</a>
   </form>
 </section>
 {{template "foot"}}{{end}}

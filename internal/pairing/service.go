@@ -55,11 +55,11 @@ type Syncthing interface {
 }
 
 type Service struct {
-	opts      Options
-	dir       Directory
-	st        Syncthing
-	statePath string
-	now       func() time.Time
+	opts  Options
+	dir   Directory
+	st    Syncthing
+	store StateStore
+	now   func() time.Time
 
 	mu       sync.Mutex
 	state    *State
@@ -68,11 +68,11 @@ type Service struct {
 	kick chan struct{}
 }
 
-func NewService(ctx context.Context, opts Options, dir Directory, st Syncthing, statePath string) (*Service, error) {
+func NewService(ctx context.Context, opts Options, dir Directory, st Syncthing, store StateStore) (*Service, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}
-	state, err := loadState(statePath)
+	state, err := store.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +80,17 @@ func NewService(ctx context.Context, opts Options, dir Directory, st Syncthing, 
 	if err != nil {
 		return nil, err
 	}
-	return &Service{opts: opts, dir: dir, st: st, statePath: statePath, now: time.Now, state: state, serverID: id,
+	return &Service{opts: opts, dir: dir, st: st, store: store, now: time.Now, state: state, serverID: id,
 		kick: make(chan struct{}, 1)}, nil
+}
+
+// save garda o estado. Non depende da cancelación de ctx: o estado en
+// memoria xa cambiou e ten que quedar gardado aínda que o cliente pechase a
+// conexión.
+func (s *Service) save(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return s.store.Save(ctx, s.state)
 }
 
 // RequestReconcile pide unha reconciliación sen agardar por ela. Varias
@@ -172,7 +181,7 @@ func (s *Service) Pair(ctx context.Context, req PairRequest) (*PairResponse, err
 	}
 	us := s.state.userState(u.Name)
 	err = s.checkOTP(us, req.OTP)
-	if serr := s.state.save(s.statePath); serr != nil {
+	if serr := s.save(ctx); serr != nil {
 		return nil, serr
 	}
 	if err != nil {
@@ -197,7 +206,7 @@ func (s *Service) Pair(ctx context.Context, req PairRequest) (*PairResponse, err
 		us.Devices[idx].Name = name
 		us.Devices[idx].TokenHash = hash
 	}
-	if err := s.state.save(s.statePath); err != nil {
+	if err := s.save(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.reconcileLocked(ctx, snap); err != nil {
@@ -280,7 +289,7 @@ func (s *Service) ListDevices(ctx context.Context, c *Caller) ([]DeviceInfo, err
 func (s *Service) Revoke(ctx context.Context, c *Caller, deviceID, otp string) error {
 	return s.revoke(ctx, c.User, deviceID, func(us *UserState) error {
 		err := s.checkOTP(us, otp)
-		if serr := s.state.save(s.statePath); serr != nil {
+		if serr := s.save(ctx); serr != nil {
 			return serr
 		}
 		return err
@@ -315,7 +324,7 @@ func (s *Service) revoke(ctx context.Context, user, deviceID string, check func(
 		return ErrNotFound
 	}
 	us.Devices = slices.Delete(us.Devices, i, i+1)
-	if err := s.state.save(s.statePath); err != nil {
+	if err := s.save(ctx); err != nil {
 		return err
 	}
 	return s.reconcileLocked(ctx, snap)
@@ -349,7 +358,7 @@ func (s *Service) PairingCode(ctx context.Context, user string) (*Code, error) {
 		if us.Secret, err = totp.GenerateSecret(); err != nil {
 			return nil, err
 		}
-		if err := s.state.save(s.statePath); err != nil {
+		if err := s.save(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -485,7 +494,7 @@ func (s *Service) reconcileLocked(ctx context.Context, snap *Snapshot) error {
 	slices.Sort(managed)
 	if !slices.Equal(managed, s.state.Folders) {
 		s.state.Folders = managed
-		return s.state.save(s.statePath)
+		return s.save(ctx)
 	}
 	return nil
 }

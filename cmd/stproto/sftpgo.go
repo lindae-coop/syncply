@@ -202,21 +202,6 @@ func sftpgoUpload(ctx context.Context, user, vpath, content string) error {
 		map[string]string{"Content-Type": "application/octet-stream"}, strings.NewReader(content), nil)
 }
 
-// sftpgoSetStatus activa (1) ou desactiva (0) un usuario.
-func sftpgoSetStatus(ctx context.Context, user string, status int) error {
-	admin, err := adminAuth(ctx)
-	if err != nil {
-		return err
-	}
-	var u map[string]any
-	if err := sftpgoCall(ctx, http.MethodGet, "/users/"+url.PathEscape(user), admin, nil, nil, &u); err != nil {
-		return err
-	}
-	u["status"] = status
-	body, hdr := jsonBody(u)
-	return sftpgoCall(ctx, http.MethodPut, "/users/"+url.PathEscape(user), admin, hdr, body, nil)
-}
-
 // sftpgoList lista un directorio como o usuario.
 func sftpgoList(ctx context.Context, user, vpath string) ([]string, error) {
 	d, err := loadDemo()

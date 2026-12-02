@@ -45,6 +45,9 @@ type AdminSession interface {
 	SetPassword(ctx context.Context, name, password string) error
 	// SetGroups deixa groups como grupos secundarios do usuario.
 	SetGroups(ctx context.Context, name string, groups []string) error
+	// SetEnabled activa ou desactiva o usuario: desactivado non entra na
+	// web e os seus equipos deixan de sincronizar (sen perder o vínculo).
+	SetEnabled(ctx context.Context, name string, enabled bool) error
 	DeleteUser(ctx context.Context, name string) error
 	// CreateGroup crea un grupo cun único recurso compartido co seu nome.
 	CreateGroup(ctx context.Context, name, description string) error
@@ -117,7 +120,7 @@ func (s *Service) ForgetUser(ctx context.Context, name string) error {
 		return nil
 	}
 	delete(s.state.Users, name)
-	if err := s.state.save(s.statePath); err != nil {
+	if err := s.save(ctx); err != nil {
 		return err
 	}
 	snap, err := s.snapshot(ctx)
@@ -139,11 +142,8 @@ const (
 var adminNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 type adminSession struct {
-	admin   string
-	api     AdminSession
-	expires time.Time // inactividade
-	flash   string
-	flashOK bool
+	admin string
+	api   AdminSession
 }
 
 type adminPage struct {
@@ -185,6 +185,7 @@ func (w *Web) adminHandler(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/users", w.adminAction(w.adminCreateUser))
 	mux.HandleFunc("POST /admin/users/{name}/password", w.adminAction(w.adminSetPassword))
 	mux.HandleFunc("POST /admin/users/{name}/groups", w.adminAction(w.adminSetGroups))
+	mux.HandleFunc("POST /admin/users/{name}/enabled", w.adminAction(w.adminSetEnabled))
 	mux.HandleFunc("POST /admin/users/{name}/delete", w.adminAction(w.adminDeleteUser))
 	mux.HandleFunc("POST /admin/groups", w.adminAction(w.adminCreateGroup))
 	mux.HandleFunc("POST /admin/groups/{name}/delete", w.adminAction(w.adminDeleteGroup))
@@ -201,9 +202,7 @@ func (w *Web) adminIndex(rw http.ResponseWriter, r *http.Request) {
 	if exp := s.api.Expires(); !exp.IsZero() {
 		d.Minutes = max(1, int(exp.Sub(w.now())/time.Minute))
 	}
-	w.mu.Lock()
-	d.Flash, d.FlashOK, s.flash = s.flash, s.flashOK, ""
-	w.mu.Unlock()
+	d.Flash, d.FlashOK = w.admins.TakeFlash(r)
 
 	users, err := s.api.Users(ctx)
 	var groups []AdminGroup
@@ -219,7 +218,7 @@ func (w *Web) adminIndex(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("admin %s: %v", s.admin, err)
-		d.Error = "Non se puido ler a información de SFTPGo: " + publicMessage(err)
+		d.Error = "Non se puido ler a información: " + publicMessage(err)
 		w.render(rw, http.StatusBadGateway, "admin", d)
 		return
 	}
@@ -245,40 +244,33 @@ func (w *Web) adminLogin(rw http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
 	user := strings.TrimSpace(r.PostFormValue("user"))
 	pass := r.PostFormValue("password")
-	otp := strings.TrimSpace(r.PostFormValue("otp"))
-	if user == "" || pass == "" || len(user) > maxLoginField || len(pass) > maxLoginField || len(otp) > 16 {
+	if user == "" || pass == "" || len(user) > maxLoginField || len(pass) > maxLoginField {
 		w.render(rw, http.StatusBadRequest, "admin_login", &adminPage{User: user, Error: "Indica usuario e contrasinal."})
 		return
 	}
 	key := adminLoginLabel + user
-	if w.locked(key) {
+	if w.fails.Locked(key) {
 		w.render(rw, http.StatusTooManyRequests, "admin_login", &adminPage{User: user, Error: ErrLocked.Error() + "."})
 		return
 	}
-	api, err := w.admin.Login(r.Context(), user, pass, otp)
+	api, err := w.admin.Login(r.Context(), user, pass, "")
 	if errors.Is(err, ErrBadLogin) {
-		w.failed(key)
+		w.fails.Failed(key)
 		log.Printf("admin: acceso rexeitado para %q", user)
 		w.render(rw, http.StatusUnauthorized, "admin_login", &adminPage{User: user,
-			Error: "Usuario ou contrasinal de administrador incorrecto (ou falta o código de segundo factor)."})
+			Error: "Usuario ou contrasinal de administrador incorrecto."})
 		return
 	}
 	if err != nil {
 		log.Printf("admin: login %q: %v", user, err)
-		w.render(rw, http.StatusBadGateway, "admin_login", &adminPage{User: user, Error: "Non se puido contactar con SFTPGo; proba de novo."})
+		w.render(rw, http.StatusBadGateway, "admin_login", &adminPage{User: user, Error: "Non se puido comprobar o contrasinal; proba de novo."})
 		return
 	}
-	tok, err := randToken()
-	if err != nil {
+	if err := w.admins.Start(rw, &adminSession{admin: user, api: api}); err != nil {
 		http.Error(rw, "erro interno", http.StatusInternalServerError)
 		return
 	}
-	w.mu.Lock()
-	delete(w.fails, key)
-	w.admins[tok] = &adminSession{admin: user, api: api, expires: w.now().Add(sessionIdle)}
-	w.mu.Unlock()
-	http.SetCookie(rw, &http.Cookie{Name: adminCookie, Value: tok, Path: adminPath,
-		HttpOnly: true, Secure: secureCookies(), SameSite: http.SameSiteStrictMode})
+	w.fails.Reset(key)
 	log.Printf("admin: sesión iniciada por %q", user)
 	http.Redirect(rw, r, adminPath, http.StatusSeeOther)
 }
@@ -286,35 +278,11 @@ func (w *Web) adminLogin(rw http.ResponseWriter, r *http.Request) {
 // adminSession devolve a sesión de administración válida (renovando a
 // caducidade por inactividade) ou nil.
 func (w *Web) adminSession(r *http.Request) *adminSession {
-	c, err := r.Cookie(adminCookie)
-	if err != nil {
-		return nil
-	}
-	now := w.now()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for k, s := range w.admins {
-		if now.After(s.expires) || (!s.api.Expires().IsZero() && now.After(s.api.Expires())) {
-			delete(w.admins, k)
-		}
-	}
-	s := w.admins[c.Value]
-	if s == nil {
-		return nil
-	}
-	s.expires = now.Add(sessionIdle)
+	s, _ := w.admins.Get(r)
 	return s
 }
 
-func (w *Web) dropAdmin(rw http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(adminCookie); err == nil {
-		w.mu.Lock()
-		delete(w.admins, c.Value)
-		w.mu.Unlock()
-	}
-	http.SetCookie(rw, &http.Cookie{Name: adminCookie, Value: "", Path: adminPath, MaxAge: -1,
-		HttpOnly: true, Secure: secureCookies(), SameSite: http.SameSiteStrictMode})
-}
+func (w *Web) dropAdmin(rw http.ResponseWriter, r *http.Request) { w.admins.Drop(rw, r) }
 
 // adminExpired: se SFTPGo xa non acepta o token, pecha a sesión e volve ao
 // formulario de entrada.
@@ -352,9 +320,7 @@ func (w *Web) adminAction(f func(ctx context.Context, s *adminSession, r *http.R
 			log.Printf("admin %s: %s %s: OK", s.admin, r.Method, r.URL.Path)
 			w.svc.RequestReconcile()
 		}
-		w.mu.Lock()
-		s.flash, s.flashOK = msg, err == nil
-		w.mu.Unlock()
+		w.admins.SetFlash(r, err == nil, msg)
 		http.Redirect(rw, r, adminPath, http.StatusSeeOther)
 	}
 }
@@ -471,6 +437,25 @@ func (w *Web) adminSetGroups(ctx context.Context, s *adminSession, r *http.Reque
 		return "", err
 	}
 	return fmt.Sprintf("Gardados os grupos de %s.", name), nil
+}
+
+func (w *Web) adminSetEnabled(ctx context.Context, s *adminSession, r *http.Request) (string, error) {
+	name := r.PathValue("name")
+	var enabled bool
+	switch r.PostForm.Get("enabled") {
+	case "1":
+		enabled = true
+	case "0":
+	default:
+		return "", badRequest("valor non válido")
+	}
+	if err := s.api.SetEnabled(ctx, name, enabled); err != nil {
+		return "", err
+	}
+	if enabled {
+		return fmt.Sprintf("Activado o usuario %s; os seus equipos volven sincronizar.", name), nil
+	}
+	return fmt.Sprintf("Desactivado o usuario %s: non pode entrar e os seus equipos non sincronizan ata que se active.", name), nil
 }
 
 func (w *Web) adminDeleteUser(ctx context.Context, s *adminSession, r *http.Request) (string, error) {

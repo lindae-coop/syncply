@@ -1,13 +1,18 @@
 # HTTPS automático (Let's Encrypt) para os dous dominios. Caddy conserva a
 # cabeceira Host, como necesita pairsrv. A API interna de pairsrv (:8081) non
-# se publica: só a usa SFTPGo desde a rede dos contedores.
+# se publica.
+#
+# Desde v0.6.0 os dous dominios serven pairsrv: o da vinculación (o que
+# levan os textos de vinculación e os clientes) e o da nube (antes SFTPGo),
+# para que os usuarios sigan entrando no enderezo de sempre. As ligazóns
+# vellas do WebClient (/web/...) levan á entrada. SFTPGo xa non se publica.
 
-# Web dos usuarios (código de vinculación, descargas) e API dos clientes.
+# Web dos usuarios, descargas e API dos clientes.
 {$SYNCPLY_DOMAIN} {
 	reverse_proxy pairsrv:8080
 }
 
-# WebAdmin e WebClient de SFTPGo.
+# A nube (ficheiros) dos usuarios: a mesma web.
 {$SFTPGO_DOMAIN} {
-	reverse_proxy sftpgo:8080
+	reverse_proxy pairsrv:8080
 }

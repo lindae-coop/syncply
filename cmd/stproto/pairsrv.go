@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -111,7 +112,20 @@ func devPage(ctx context.Context, user string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := hc.Do(req) // segue a redirección a /
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("web de pairsrv: HTTP %d para %s", resp.StatusCode, user)
+	}
+	// O código está en /vincular (a raíz leva aos ficheiros).
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, pairsrvURL+"/vincular", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err = hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +134,8 @@ func devPage(ctx context.Context, user string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("web de pairsrv: HTTP %d para %s", resp.StatusCode, user)
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/vincular" {
+		return nil, fmt.Errorf("web de pairsrv: HTTP %d en %s para %s", resp.StatusCode, resp.Request.URL.Path, user)
 	}
 	return b, nil
 }
@@ -270,4 +284,107 @@ func cmdRevoke(ctx context.Context, from, target, user string) error {
 		fmt.Printf("%s revogou %s\n", from, target)
 	}
 	return err
+}
+
+// pairsrvSetEnabled activa ou desactiva un usuario desde o panel /admin/ de
+// pairsrv, co administrador de SFTPGo (importado ao arrancar pairsrv).
+func pairsrvSetEnabled(ctx context.Context, user string, enabled bool) error {
+	jar, _ := cookiejar.New(nil)
+	hc := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	post := func(path string, form url.Values) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, pairsrvURL+path, strings.NewReader(form.Encode()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := hc.Do(req) // segue a redirección a /admin/
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err == nil && resp.StatusCode != http.StatusOK {
+			err = fmt.Errorf("panel de pairsrv: %s: HTTP %d", path, resp.StatusCode)
+		}
+		return b, err
+	}
+	if _, err := post("/admin/login", url.Values{"user": {os.Getenv("SFTPGO_ADMIN_USER")},
+		"password": {os.Getenv("SFTPGO_ADMIN_PASSWORD")}}); err != nil {
+		return err
+	}
+	v := map[bool]string{true: "1", false: "0"}[enabled]
+	b, err := post("/admin/users/"+url.PathEscape(user)+"/enabled", url.Values{"enabled": {v}})
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(b, []byte("okmsg")) {
+		return fmt.Errorf("panel de pairsrv: non se cambiou %s", user)
+	}
+	return nil
+}
+
+var resourceLinkRe = regexp.MustCompile(`href="(/ficheiros/\d+/)"[^>]*>(?:<svg.*?</svg>)?([^<]+)</a>`)
+
+// pairsrvUpload sobe un ficheiro á raíz do recurso label coa web de
+// ficheiros de pairsrv, entrando co contrasinal de proba do usuario.
+func pairsrvUpload(ctx context.Context, user, label, name, content string) error {
+	d, err := loadDemo()
+	if err != nil {
+		return err
+	}
+	u := d.user(user)
+	if u == nil {
+		return fmt.Errorf("usuario de proba descoñecido: %s", user)
+	}
+	jar, _ := cookiejar.New(nil)
+	hc := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	do := func(method, path, ctype string, body io.Reader) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, pairsrvURL+path, body)
+		if err != nil {
+			return nil, err
+		}
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err == nil && resp.StatusCode != http.StatusOK {
+			err = fmt.Errorf("web de ficheiros: %s: HTTP %d", path, resp.StatusCode)
+		}
+		return b, err
+	}
+	if _, err := do(http.MethodPost, "/login", "application/x-www-form-urlencoded",
+		strings.NewReader(url.Values{"user": {u.Name}, "password": {u.Password}}.Encode())); err != nil {
+		return err
+	}
+	idx, err := do(http.MethodGet, "/ficheiros/", "", nil)
+	if err != nil {
+		return err
+	}
+	root := ""
+	for _, m := range resourceLinkRe.FindAllSubmatch(idx, -1) {
+		if strings.TrimSpace(string(m[2])) == label {
+			root = string(m[1])
+		}
+	}
+	if root == "" {
+		return fmt.Errorf("web de ficheiros: %s non ten o recurso %s", user, label)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	w, _ := mw.CreateFormFile("ficheiro", name)
+	io.WriteString(w, content)
+	mw.Close()
+	b, err := do(http.MethodPost, root+"?accion=subir", mw.FormDataContentType(), &buf)
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(b, []byte("okmsg")) {
+		return fmt.Errorf("web de ficheiros: a subida non foi ben")
+	}
+	return nil
 }

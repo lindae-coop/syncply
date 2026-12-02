@@ -15,26 +15,18 @@
 {{define "admin_login"}}{{template "admin_head" .}}
 <section>
   <h2>Entrar como administrador</h2>
-  <p class="muted">Usa as credenciais de administrador do servidor de ficheiros (SFTPGo). Desde aquí podes crear usuarios e grupos e decidir quen comparte cada recurso.</p>
+  <p class="muted">Desde aquí podes crear usuarios e grupos e decidir quen comparte cada recurso. Nas instalacións que viñan de SFTPGo, o administrador e o seu contrasinal son os mesmos ca alí.</p>
   <form method="post" action="/admin/login">
     <label for="user">Administrador</label>
     <input type="text" id="user" name="user" value="{{.User}}" autocomplete="username" maxlength="256" required autofocus>
     <label for="password">Contrasinal</label>
     <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required>
-    <details>
-      <summary>Tes activado o segundo factor no servidor de ficheiros?</summary>
-      <label for="otp">Código da túa app autenticadora</label>
-      <input type="text" id="otp" name="otp" class="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code">
-    </details>
     <p><button class="primary">Entrar</button></p>
   </form>
 </section>
 <footer class="admin"><a href="/">Volver á páxina dos usuarios</a></footer>
 {{template "foot"}}{{end}}
 
-{{define "ico_novo"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{end}}
-{{define "ico_borrar"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>{{end}}
-{{define "ico_xestionar"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="18" cy="18" r="2.2"/></svg>{{end}}
 
 {{define "admin"}}{{template "admin_head" .}}
 {{if .Minutes}}<p class="muted">A sesión remata en {{.Minutes}} min (caducidade do acceso a SFTPGo) ou tras 15 minutos sen usala; despois hai que entrar de novo.</p>{{end}}
@@ -113,7 +105,7 @@
     <div class="datos">
       <div class="row">
         <span class="name">{{.Name}}</span>
-        {{if not .Enabled}}<span class="bad">desactivado</span>{{else if not .Sync.Allowed}}<span class="warn">non pode sincronizar (sen acceso ao WebClient)</span>{{end}}
+        {{if not .Enabled}}<span class="bad">desactivado</span>{{else if not .Sync.Allowed}}<span class="warn">non pode sincronizar (sen acceso á web)</span>{{end}}
       </div>
       <div class="muted">{{.Sync.Devices}} {{if eq .Sync.Devices 1}}equipo{{else}}equipos{{end}} · última entrada {{date .LastLogin}}</div>
       <div>{{if .Groups}}Grupos: {{range .Groups}}<span class="tag">{{.}}</span>{{end}}{{else}}<span class="muted">Sen grupos.</span>{{end}}</div>
@@ -126,7 +118,7 @@
           <h3>Grupos</h3>
           {{if .Choices}}
           <div class="checks">{{range .Choices}}
-            <label title="{{if .Fixed}}Grupo primario ou de pertenza: cámbiase en SFTPGo{{end}}"><input type="checkbox" name="group" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if .Fixed}} disabled{{end}}> {{.Name}}</label>{{end}}
+            <label title="{{if .Fixed}}Grupo primario ou de pertenza (de SFTPGo){{end}}"><input type="checkbox" name="group" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if .Fixed}} disabled{{end}}> {{.Name}}</label>{{end}}
           </div>
           <button>Gardar os grupos</button>
           {{else}}<p class="muted">Aínda non hai grupos.</p>{{end}}
@@ -138,6 +130,12 @@
           <label for="p2-{{.Name}}">Repíteo</label>
           <input type="password" id="p2-{{.Name}}" name="password2" minlength="8" maxlength="256" autocomplete="new-password" required>
           <p><button>Cambiar</button></p>
+        </form>
+        <form method="post" action="/admin/users/{{.Name}}/enabled">
+          <h3>Acceso</h3>
+          {{if .Enabled}}<p class="muted">Desactivado, non pode entrar e os seus equipos non sincronizan; ao activalo volven sen vincular de novo.</p>
+          <input type="hidden" name="enabled" value="0"><button>Desactivar</button>
+          {{else}}<input type="hidden" name="enabled" value="1"><button>Activar</button>{{end}}
         </form>
       </div>
     </details>

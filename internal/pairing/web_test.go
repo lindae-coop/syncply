@@ -67,7 +67,11 @@ func login(t *testing.T, h http.Handler, user, pass string, hdr map[string]strin
 }
 
 func get(h http.Handler, cookies []*http.Cookie) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodGet, "http://srv/", nil)
+	return getAt(h, "/", cookies)
+}
+
+func getAt(h http.Handler, path string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "http://srv"+path, nil)
 	for _, c := range cookies {
 		r.AddCookie(c)
 	}
@@ -93,7 +97,12 @@ func TestWebShowsPairingCode(t *testing.T) {
 		t.Fatalf("cookie: %+v", cookies)
 	}
 
-	page := get(h, cookies)
+	// Con sesión, a raíz leva á primeira sección (aquí, sen web de
+	// ficheiros, vincular).
+	if rec := get(h, cookies); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/vincular" {
+		t.Fatalf("raíz con sesión: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	page := getAt(h, "/vincular", cookies)
 	m := codeRe.FindStringSubmatch(page.Body.String())
 	if m == nil {
 		t.Fatalf("sen código na páxina:\n%s", page.Body)
@@ -101,10 +110,17 @@ func TestWebShowsPairingCode(t *testing.T) {
 	if page.Header().Get("Cache-Control") != "no-store" {
 		t.Error("a páxina co código non debe gardarse en caché")
 	}
-	for _, want := range []string{"/descargas/syncply.tar.gz", "Común", "(0 de 2)"} {
-		if !strings.Contains(page.Body.String(), want) {
-			t.Errorf("falta %q na páxina", want)
+	if !strings.Contains(page.Body.String(), "/descargas/syncply.tar.gz") || !strings.Contains(page.Body.String(), `http-equiv="refresh"`) {
+		t.Errorf("falta a descarga ou a recarga en /vincular")
+	}
+	eq := getAt(h, "/equipos", cookies).Body.String()
+	for _, want := range []string{"Común", "(0 de 2)"} {
+		if !strings.Contains(eq, want) {
+			t.Errorf("falta %q en /equipos", want)
 		}
+	}
+	if strings.Contains(eq, `http-equiv="refresh"`) || codeRe.MatchString(eq) {
+		t.Error("/equipos non debe recargarse nin levar o código")
 	}
 	// O texto de vinculación leva o servidor, o usuario e o Device ID.
 	lm := linkRe.FindStringSubmatch(page.Body.String())
@@ -127,7 +143,7 @@ func TestWebShowsPairingCode(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "http://srv/logout", nil)
 	r.AddCookie(cookies[0])
 	h.ServeHTTP(httptest.NewRecorder(), r)
-	if codeRe.MatchString(get(h, cookies).Body.String()) {
+	if rec := getAt(h, "/vincular", cookies); rec.Code != http.StatusSeeOther || codeRe.MatchString(rec.Body.String()) {
 		t.Error("a sesión segue activa tras saír")
 	}
 }
@@ -164,7 +180,7 @@ func TestWebLoginLockout(t *testing.T) {
 func TestWebUserWithoutAccess(t *testing.T) {
 	_, h := newWebEnv(t)
 	rec := login(t, h, "eve", "x", nil)
-	page := get(h, rec.Result().Cookies())
+	page := getAt(h, "/vincular", rec.Result().Cookies())
 	if codeRe.MatchString(page.Body.String()) || !strings.Contains(page.Body.String(), "non ten acceso") {
 		t.Fatalf("eve:\n%s", page.Body)
 	}
@@ -198,7 +214,7 @@ func TestWebRevokeDevice(t *testing.T) {
 		t.Fatal("revogado sen sesión")
 	}
 	c := login(t, h, "alice", "segredo", nil).Result().Cookies()
-	if !strings.Contains(get(h, c).Body.String(), `action="/devices/revoke"`) {
+	if !strings.Contains(getAt(h, "/equipos", c).Body.String(), `action="/devices/revoke"`) {
 		t.Fatal("a páxina non ofrece revogar")
 	}
 	// Primeiro a confirmación, sen recarga automática.
@@ -214,7 +230,7 @@ func TestWebRevokeDevice(t *testing.T) {
 	if devices("bob") != 1 {
 		t.Fatal("alice revogou un equipo de bob")
 	}
-	if rec := revoke(c, url.Values{"device": {devA1}, "confirm": {"1"}}); rec.Code != http.StatusSeeOther {
+	if rec := revoke(c, url.Values{"device": {devA1}, "confirm": {"1"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/equipos" {
 		t.Fatalf("revogar: %d", rec.Code)
 	}
 	if devices("alice") != 1 {
@@ -223,11 +239,11 @@ func TestWebRevokeDevice(t *testing.T) {
 	if _, ok := e.st.devices[devA1]; ok {
 		t.Error("o equipo revogado segue no Syncthing do servidor")
 	}
-	page := get(h, c).Body.String()
+	page := getAt(h, "/equipos", c).Body.String()
 	if !strings.Contains(page, "okmsg") || !strings.Contains(page, "Revogado") {
 		t.Errorf("sen mensaxe tras revogar:\n%s", page)
 	}
-	if strings.Contains(get(h, c).Body.String(), "Revogado") {
+	if strings.Contains(getAt(h, "/equipos", c).Body.String(), "Revogado") {
 		t.Error("a mensaxe debe mostrarse só unha vez")
 	}
 }
@@ -247,7 +263,7 @@ func TestWebFilesLink(t *testing.T) {
 	}
 	h := w.Handler()
 	c := login(t, h, "alice", "segredo", nil).Result().Cookies()
-	if b := get(h, c).Body.String(); !strings.Contains(b, `href="https://ficheiros.example/web/client"`) {
+	if b := getAt(h, "/equipos", c).Body.String(); !strings.Contains(b, `href="https://ficheiros.example/web/client"`) {
 		t.Errorf("sen ligazón aos ficheiros:\n%s", b)
 	}
 	// Sen ningunha das dúas, non hai ligazón.
@@ -255,7 +271,35 @@ func TestWebFilesLink(t *testing.T) {
 	w, _ = NewWeb(e.svc, fakeAuth{"alice": "segredo"}, WebOptions{PublicURL: "https://a.example"})
 	h = w.Handler()
 	c = login(t, h, "alice", "segredo", nil).Result().Cookies()
-	if strings.Contains(get(h, c).Body.String(), "os meus ficheiros na nube") {
+	if strings.Contains(getAt(h, "/equipos", c).Body.String(), "os meus ficheiros na nube") {
 		t.Error("ligazón sen filesURL")
+	}
+}
+
+// O NOTICE de SFTPGo pide atribución e unha ligazón ao código fonte da
+// versión usada en toda interface que o configure (web de usuarios e panel).
+func TestWebSFTPGoAttribution(t *testing.T) {
+	_, h := newWebEnv(t)
+	body := get(h, nil).Body.String() // páxina de entrada
+	for _, want := range []string{
+		"https://github.com/drakkan/sftpgo/tree/" + SFTPGoVersion,
+		"non é parte do proxecto SFTPGo",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("o pé non contén %q", want)
+		}
+	}
+}
+
+// As ligazóns gardadas do WebClient de SFTPGo levan á entrada.
+func TestWebOldSFTPGoLinks(t *testing.T) {
+	_, h := newWebEnv(t)
+	for _, p := range []string{"/web/client", "/web/client/files?path=%2F", "/web/admin"} {
+		if rec := getAt(h, p, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+			t.Errorf("%s: %d %s", p, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if strings.Contains(get(h, nil).Body.String(), `name="otp"`) {
+		t.Error("o formulario de entrada aínda pide o segundo factor de SFTPGo")
 	}
 }

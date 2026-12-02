@@ -256,6 +256,17 @@ func (c *Client) PauseAll(ctx context.Context) error {
 	return c.Do(ctx, http.MethodPost, "/rest/system/pause", nil, nil)
 }
 
+// Scan pide reescanear a carpeta folder ou, se sub non está baleira, só
+// esa ruta relativa (sen agardar polo vixiante de ficheiros). A API
+// responde cando remata o escaneo.
+func (c *Client) Scan(ctx context.Context, folder, sub string) error {
+	q := url.Values{"folder": {folder}}
+	if sub != "" {
+		q.Set("sub", sub)
+	}
+	return c.Do(ctx, http.MethodPost, "/rest/db/scan?"+q.Encode(), nil, nil)
+}
+
 func (c *Client) ResumeAll(ctx context.Context) error {
 	return c.Do(ctx, http.MethodPost, "/rest/system/resume", nil, nil)
 }

@@ -81,6 +81,11 @@ func (f *fakeAdmin) SetGroups(_ context.Context, name string, groups []string) e
 	return f.check()
 }
 
+func (f *fakeAdmin) SetEnabled(_ context.Context, name string, enabled bool) error {
+	f.users[name].Enabled = enabled
+	return f.check()
+}
+
 func (f *fakeAdmin) DeleteUser(_ context.Context, name string) error {
 	delete(f.users, name)
 	return f.check()

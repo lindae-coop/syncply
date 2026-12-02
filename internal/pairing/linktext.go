@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 	"unicode"
+
+	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
 // Texto de vinculación: o que o usuario copia da web de pairsrv e pega no
@@ -32,7 +33,7 @@ type LinkData struct {
 // permite HTTP sen cifrar entre o cliente e pairsrv. En produción pairsrv
 // vai detrás dun proxy con HTTPS (ou o que sexa, sempre cun certificado
 // válido para as CA do sistema).
-func DevMode() bool { return os.Getenv("SYNCPLY_DEV") == "1" }
+func DevMode() bool { return webcore.DevMode() }
 
 // CheckPublicURL valida a URL coa que os clientes chegan a pairsrv: https,
 // ou http só en desenvolvemento.
