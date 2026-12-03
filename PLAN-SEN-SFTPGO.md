@@ -6,15 +6,11 @@ O cliente `syncply` e a API pairsrv ↔ cliente non cambian. Os IDs de carpeta (
 
 Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2,5 d + editor 2–3 d + ligazóns públicas 3–4 d.
 
-## Onde o deixamos (2026-12-02)
+## Onde o deixamos (2026-12-03)
 
-**Feitos os pasos 1–6** (detalle en cada paso, máis abaixo). Todo pasa `make test` e `make demo`. **Non publicar ningunha versión ata rematar o paso 7:** os contrasinais xa viven en Syncply e SFTPGo xa non se publica.
+**Feitos os pasos 1–7.** Publicadas a **v0.6.0** (sen SFTPGo) e a **v0.6.1** (corrixe un bucle de redireccións en carpetas con espazos ou acentos na web de ficheiros), e **aplicadas no servidor da cooperativa** (o usuario, 2026-12-03: «parece que todo vai ben»). O stack do hosting segue `stacks/syncply/ACTUALIZAR-v0.6.0.md` (repo `hosting-podman`).
 
-**Seguinte: paso 7 (despregamento e v0.6.0).**
-1. ~~Probar a pila de `deploy/` enteira actualizando desde v0.5.x~~ (feito: `make deploytest`, ver o paso 7).
-2. ~~Decidir que pasa co servizo `sftpgo` e `make setup-sftpgo`~~ (perfil `sftpgo`: non arranca; `setup-sftpgo` só avisa).
-3. Cambios no stack do hosting (repo `hosting-podman`, `stacks/syncply`): montar `/srv/sftpgo/data` en pairsrv, levar `nube.lindae.eu` a pairsrv, definir `PAIRSRV_ADMIN_USER`/`PASSWORD`.
-4. Notas da versión (o que cambia para usuarios e administradores; ligazóns compartidas de SFTPGo que deixan de funcionar; `make admin-password`), etiqueta `v0.6.0`.
+**Seguinte:** paso 8 ou os pendentes menores.
 
 **Pendentes menores apuntados nos pasos:** mostrar no panel o informe da importación (está en `settings`, clave `sftpgo_import`); restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
 
@@ -212,7 +208,7 @@ Cada paso remata con algo verificable e mantén `make demo` funcionando.
   - Instalación nova: `PAIRSRV_ADMIN_USER`/`PASSWORD` (en compose, os `SFTPGO_ADMIN_*` de `.env`) crean o primeiro administrador. `pairsrv admin-password [-db] NOME` (+ `make admin-password U=…` en `deploy/`) crea ou cambia administradores (a WebAdmin xa non se publica).
   - `stproto` le o código en `/vincular`. Verificado: probas, `make demo`, capturas en Chromium (`/vincular`, `/equipos`, móbil), entrada → `/ficheiros/`, `/web/client/files` → `/ficheiros/`, `deploy/compose.yaml` válido. **Sen verificar:** a pila de `deploy/` enteira con Caddy (faise no paso 7, coa actualización desde v0.5.x).
 
-### 7. Migración do despregamento (2 d) — **en curso**
+### 7. Migración do despregamento (2 d) — **feito (2026-12-03)**
 - **v0.6.0:** compose con pairsrv servindo `nube.*`. SFTPGo segue no compose **parado e sen dominio** para poder volver atrás (a súa BD non se toca). Nas notas da versión: o que se cambie despois perderíase ao volver atrás.
 - Stack do hosting (`hosting-podman`): mesmos cambios (outro repositorio).
 - **v0.7.0:** retirar SFTPGo de compose, `setup-sftpgo`, o grupo `syncthing`, `pairing.SFTPGoVersion` e a atribución do pé. Isto último porque xa non se ofrece SFTPGo pola rede.
@@ -223,7 +219,8 @@ Cada paso remata con algo verificable e mantén `make demo` funcionando.
   - `deploy/README.md`: actualizar desde v0.5.x e **volver atrás** (hai que recuperar `state.json.migrado` e apartar `syncply.db*`; se non, a v0.5.x arrancaría sen equipos).
   - Quitado o paquete de Linux no formato anterior (`update.PackageFiles`, `make dist`, `Containerfile.pairsrv`); `make updatetest` parte agora dun cliente co código de v0.5.0.
   - **`make deploytest`** (`dev/deploytest.sh`): `deploy/` de v0.5.0 coa imaxe de ghcr, SFTPGo cos usuarios de proba e un cliente v0.5.0 (Debian con systemd) vinculado por HTTPS coa CA interna de Caddy (dominios `*.internal`: curl resolve `*.localhost` sempre a 127.0.0.1) → `deploy/` actual e `make up` → comprobacións (SFTPGo borrado, importación, HTTPS nos dous dominios, contrasinais de alice, bob e admin, `/ficheiros/` e subida que chega ao cliente v0.5.0, «Os meus equipos» no cliente, sincronización nos dous sentidos) → volta á v0.5.0 cos pasos do README e actualización outra vez → instalación nova (sen SFTPGo, administrador de `.env`). Sen portos publicados (o equipo xa ten un Syncthing no 22000). `stproto` acepta `PAIRSRV_URL` e le o código tamén en `/` (v0.5.x).
-  - Pendente: stack do hosting (outro repositorio), notas da versión e etiqueta `v0.6.0`.
+  - Stack do hosting (`hosting-podman`): sen `sftpgo` nin `setup` (podman-compose 1.3 bórraos co `--remove-orphans` do `down` previo á recreación), pairsrv cos datos e os dous dominios, `setup.sh` rexeita versións < v0.6.0; instrucións en `stacks/syncply/ACTUALIZAR-v0.6.0.md`.
+  - Publicadas v0.6.0 e v0.6.1 (imaxes públicas en ghcr sen tocar nada) e aplicadas no servidor real (2026-12-03).
 
 ### 8. Funcionalidades avaliadas (8,5–12,5 d, en calquera orde)
 Previsualización → editor → miniaturas → ligazóns públicas. Cada unha cos seus «Verificar» en Chromium/Puppeteer, coma a web do cliente.
