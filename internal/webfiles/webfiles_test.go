@@ -206,6 +206,27 @@ func TestFlow(t *testing.T) {
 		t.Fatalf("carpeta sen /: %d", rec.Code)
 	}
 
+	// Nomes que se escapan na URL (espazos, acentos, #, %): sen bucle de
+	// redireccións, e a ligazón da listaxe leva á carpeta.
+	for _, name := range []string{"Caso Dinahosting", "Ñandú e cía", "a#b", "100%"} {
+		os.MkdirAll(filepath.Join(e.groups, "equipo", name), 0o755)
+		os.WriteFile(filepath.Join(e.groups, "equipo", name, "dentro.txt"), []byte("ok"), 0o644)
+		dir := root + url.PathEscape(name)
+		if rec := a.get(dir); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != dir+"/" {
+			t.Fatalf("%q sen /: %d %q", name, rec.Code, rec.Header().Get("Location"))
+		}
+		rec := a.get(dir + "/")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "dentro.txt") {
+			t.Fatalf("%q: %d %q", name, rec.Code, rec.Header().Get("Location"))
+		}
+		if !strings.Contains(a.get(root).Body.String(), `href="`+dir+`/"`) {
+			t.Fatalf("a listaxe non liga a %s/", dir)
+		}
+		if rec := a.get(dir + "/dentro.txt"); rec.Code != http.StatusOK || rec.Body.String() != "ok" {
+			t.Fatalf("descarga en %q: %d", name, rec.Code)
+		}
+	}
+
 	// Descarga (e Range).
 	rec := a.get(root + "docs/informe.txt")
 	if rec.Code != 200 || rec.Body.String() != "0123456789" ||

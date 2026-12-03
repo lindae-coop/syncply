@@ -120,6 +120,15 @@ func link(id int64, rel string, dir bool) string {
 	return b.String()
 }
 
+// unescaped é a ruta descodificada dunha URL de link.
+func unescaped(u string) string {
+	p, err := url.PathUnescape(u)
+	if err != nil {
+		return u
+	}
+	return p
+}
+
 // user devolve o usuario da sesión e os seus recursos; se non hai sesión ou
 // xa non ten acceso, redirixe á entrada e devolve "".
 func (w *Web) user(rw http.ResponseWriter, r *http.Request) (string, []accounts.Resource) {
@@ -199,7 +208,10 @@ func (w *Web) get(rw http.ResponseWriter, r *http.Request) {
 		w.download(rw, r, fr, rel)
 		return
 	}
-	if want := link(res.ID, rel, true); r.URL.Path != want {
+	// As carpetas, sempre con "/" final. r.URL.Path vén descodificado e
+	// link escapa cada compoñente: compárase a forma descodificada (senón,
+	// un nome con espazos ou acentos redirixe a si mesmo sen fin).
+	if want := link(res.ID, rel, true); r.URL.Path != unescaped(want) {
 		http.Redirect(rw, r, want, http.StatusMovedPermanently)
 		return
 	}
