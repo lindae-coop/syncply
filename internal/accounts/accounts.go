@@ -27,6 +27,26 @@ import (
 
 // Nomes de usuarios, grupos e recursos: ASCII sen espazos (van en rutas do
 // disco). O mesmo ca o panel.
+// DataDir é onde se monta o disco dos recursos en pairsrv e no Syncthing do
+// servidor. Ata v0.6.x era OldDataDir (herdado de SFTPGo); a migración 0004
+// de internal/store pasa as rutas gardadas.
+const (
+	DataDir    = "/srv/syncply/data"
+	OldDataDir = "/srv/sftpgo/data"
+)
+
+// MovedDataPath traduce unha ruta baixo OldDataDir á mesma baixo DataDir
+// (configuracións anteriores a v0.7.0); as demais quedan igual.
+func MovedDataPath(p string) string {
+	if p == OldDataDir {
+		return DataDir
+	}
+	if rest, ok := strings.CutPrefix(p, OldDataDir+"/"); ok {
+		return DataDir + "/" + rest
+	}
+	return p
+}
+
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func ValidName(name string) bool { return nameRe.MatchString(name) }

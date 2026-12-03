@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.svg" alt="Syncply" width="200"></p>
 
-# Syncply — nube de ficheiros lixeira para grupos de confianza (SFTPGo + Syncthing)
+# Syncply — nube de ficheiros lixeira para grupos de confianza (con Syncthing)
 
 Syncply é unha nube de ficheiros propia para o teu grupo: as carpetas
 compartidas viven nun servidor voso e aparecen en todos os vosos ordenadores
@@ -12,12 +12,12 @@ estades na mesma oficina, pasan directamente dun equipo a outro, máis rápido
 e reducindo o emprego de Internet. Tamén se pode entrar desde o
 navegador para consultar ou subir ficheiros desde calquera sitio.
 
-Por dentro, Syncply combina [SFTPGo](https://github.com/drakkan/sftpgo), un
-servidor de ficheiros con acceso por SFTP e web que xestiona usuarios e
-permisos, co núcleo de [Syncthing](https://syncthing.net/), que sincroniza as
-carpetas cos equipos. Os usuarios instalan un cliente (`syncply`) que se
-vincula co servidor e mantén os seus recursos sincronizados nunha carpeta
-local.
+Por dentro, o servidor de Syncply (`pairsrv`) xestiona as contas, os grupos
+e os recursos, ofrece unha web de ficheiros e configura
+[Syncthing](https://syncthing.net/), que sincroniza as carpetas cos equipos.
+Os usuarios instalan un cliente (`syncply`) que se vincula co servidor e
+mantén os seus recursos sincronizados nunha carpeta local. (Ata a v0.5.x as
+contas e a web de ficheiros eran as de [SFTPGo](https://github.com/drakkan/sftpgo).)
 
 **Para quen é.** Grupos pequenos de persoas que se coñecen e confían entre si
 (colectivos, cooperativas, familias, equipos de traballo pequenos) e que queren
@@ -35,7 +35,7 @@ de nube nin manter unha plataforma pesada.
 - **Fácil de poñer en marcha.** Descargas o programa, pegas un texto e
   escribes un código que ves na web do servidor. Non hai que configurar nada
   máis.
-- **Cada quen ve só o que lle toca.** Os permisos que xa tedes no servidor
+- **Cada quen ve só o que lle toca.** Os grupos do panel de administración
   deciden que carpetas recibe cada persoa, e os cambios aplícanse axiña.
 - **Todos os teus equipos, baixo control.** Podes usalo no portátil e no
   ordenador de casa, ver que equipos tes vinculados e retirar o acceso a un
@@ -49,15 +49,13 @@ de nube nin manter unha plataforma pesada.
 verificado en contedores. O despregamento de produción
 ([deploy/](deploy/README.md)) está probado en local, aínda non nun servidor
 real. Os instaladores de Linux e Windows están probados (Windows 11 nunha VM,
-aínda sen asinar), e o de macOS está pendente. O plan a medio prazo
-é que pairsrv substitúa SFTPGo ([PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md)).
+aínda sen asinar), e o de macOS está pendente. Desde a v0.6.0 non usa
+SFTPGo ([PLAN-SEN-SFTPGO.md](PLAN-SEN-SFTPGO.md)).
 
 **Limitacións.**
 
-- Só recursos en **disco local** con **permiso de escritura completo** (non
-  S3, nin cifrado de SFTPGo, nin SFTP remoto; tampouco recursos de só lectura).
-- O que escribe Syncthing non pasa por SFTPGo: **non se aplican cotas, filtros
-  de ficheiros nin hooks**.
+- Só recursos en **disco local** e con **escritura** (os de só lectura non se
+  sincronizan). Sen cotas.
 - A **revogación non é instantánea** para os pares que non estean conectados
   ao servidor, e cada equipo ve os identificadores e nomes dos outros equipos
   cos que comparte recursos.
@@ -71,7 +69,7 @@ Web para persoas usuarias: [lindae-coop.github.io/syncply](https://lindae-coop.g
 Ver [CLAUDE.md](CLAUDE.md) para o contexto e as decisións do proxecto.
 
 **Servidor en produción:** ver [deploy/README.md](deploy/README.md)
-(Caddy + Syncthing + pairsrv; desde v0.6.0 sen SFTPGo).
+(Caddy + Syncthing + pairsrv).
 
 ## Contorno de desenvolvemento
 
@@ -80,9 +78,8 @@ Syncthing se instalan no equipo: todo corre en contedores.
 
 ```sh
 make demo     # parte de cero e valida o fluxo completo
-make fresh    # parte de cero con SFTPGo preparado e sen emparellar
-# (as dúas preparan SFTPGo antes de arrancar pairsrv, que importa os seus
-# usuarios: cada demo é tamén unha proba de actualización desde v0.5.x)
+make fresh    # parte de cero coas contas de proba e sen emparellar
+# (as dúas crean as contas de dev/demo.json no panel /admin/)
 make ui C=3   # abre a web do cliente 3 no navegador (como o acceso directo)
 make web          # abre a web de pairsrv (código de vinculación e descarga)
 make otp U=alice  # código de vinculación actual dun usuario de proba
@@ -90,7 +87,7 @@ make blob U=alice # texto de vinculación dun usuario de proba
 make dist         # paquete de Linux co instalador
 make dist-windows # instalador de Windows (syncply.exe autoinstalable)
 make installtest  # proba o paquete nun Debian con systemd
-make deploytest   # proba deploy/ (HTTPS) e a actualización do servidor desde v0.5.0
+make deploytest   # proba deploy/ (HTTPS) e a actualización do servidor desde v0.6.1
 make winvm-install WIN_ISO=... # instala Windows 11 na VM de probas (unha vez)
 make wintest      # proba o instalador de Windows na VM
 make status   # estado de dispositivos, carpetas e conexións
@@ -102,12 +99,11 @@ Que levanta `compose.yaml`:
 
 | Servizo      | Papel                                                    |
 |--------------|----------------------------------------------------------|
-| `sftpgo`     | SFTPGo 2.7.6 (BD SQLite), datos en `/srv/sftpgo/data`    |
-| `st-server`  | Syncthing do servidor; ve os datos de SFTPGo na mesma ruta |
+| `st-server`  | Syncthing do servidor; datos dos recursos en `/srv/syncply/data` (`./.dev/data`) |
 | `st-client1` | Cliente de proba (alice): `syncply daemon` + o seu Syncthing; web en `127.0.0.1:8411` |
 | `st-client2` | Cliente de proba (bob); web en `127.0.0.1:8412`          |
 | `st-client3` | Cliente de proba (alice, segundo equipo); web en `127.0.0.1:8413` |
-| `pairsrv`    | Servizo de emparellamento (`cmd/pairsrv`); web dos usuarios en `127.0.0.1:8090` |
+| `pairsrv`    | Servidor de Syncply (`cmd/pairsrv`): contas, panel, web de ficheiros e emparellamento; web en `127.0.0.1:8090` |
 | `tools`      | Go 1.27 para executar `cmd/stproto` e os tests           |
 
 - A API REST de Syncthing só é accesible desde a rede interna `stnet` e con
@@ -120,33 +116,29 @@ Que levanta `compose.yaml`:
 
 ## pairsrv
 
+Garda as **contas** (usuarios, administradores, grupos e recursos) e o
+rexistro `usuario → equipos` nunha BD SQLite (`syncply.db`, migracións en
+[internal/store/migrations](internal/store/migrations); código en
+[internal/accounts](internal/accounts) e [internal/pairing](internal/pairing)).
 Emparella equipos co Syncthing do servidor mediante un **código de
-vinculación** que o usuario ve na **web de pairsrv**, e mantén a configuración do servidor de acordo co rexistro
-`usuario → equipos` e cos permisos de SFTPGo. Reconcilia:
+vinculación** que o usuario ve na **web de pairsrv**, e mantén a
+configuración dese Syncthing de acordo coas contas. Reconcilia:
 
 - en cada emparellamento e revogación;
-- cando **SFTPGo avisa** dun cambio en usuarios ou grupos: unha regra do
-  xestor de eventos (`pairsrv-sync`) chama a `POST /internal/v1/sync` nun
-  listener separado (`-hook-listen`, `:8081`) cun token compartido
-  (`PAIRSRV_HOOK_TOKEN`). Aplícase en ~1 s;
+- tras cada cambio nas contas (panel), ao momento;
 - periodicamente (`-reconcile`; 5 min en desenvolvemento, para que a demo
-  probe os avisos). Cobre os cambios que non xeran eventos en SFTPGo
-  (cartafoles), un Syncthing reiniciado ou avisos perdidos.
+  probe que o panel a pide ao momento). Cobre as caducidades, un Syncthing
+  reiniciado ou cambios feitos a man.
 
-Le **directamente a BD de SFTPGo** (só lectura) — ver
-[internal/sftpgo](internal/sftpgo/directory.go):
-
-- **Usuarios:** activos, sen caducar e non borrados. Se un usuario se
-  desactiva, os seus equipos saen do servidor e os seus tokens deixan de
-  valer; ao reactivalo, volven sen emparellar de novo.
-- **Recursos:** o directorio persoal e os cartafoles virtuais (propios e dos
-  grupos, aplicados como fai SFTPGo) en **disco local** e con **permiso de
-  escritura completo**: `*`, ou `list`, `download`, `upload`, `overwrite`,
-  `create_dirs`, borrar e renomear. Esíxese na raíz do recurso e en calquera
-  ruta con permisos propios dentro del, porque Syncthing escribe sen pasar
-  por SFTPGo.
-- IDs en Syncthing: `sftpgo-home-<usuario>` e `sftpgo-folder-<cartafol>`.
-- Configuración: [dev/pairsrv.json](dev/pairsrv.json).
+- **Usuarios:** activos e sen caducar. Se un usuario se desactiva, os seus
+  equipos saen do servidor e os seus tokens deixan de valer; ao reactivalo,
+  volven sen emparellar de novo.
+- **Recursos:** directorios do disco (`/srv/syncply/data/…`) que se dan a
+  usuarios ou grupos. Só se ofrecen os que teñen **escritura**.
+- IDs en Syncthing: `syncply-<aleatorio>` (os importados de SFTPGo na
+  v0.6.0 conservan `sftpgo-home-<usuario>` e `sftpgo-folder-<cartafol>`).
+- Configuración: [dev/pairsrv.json](dev/pairsrv.json). A BD, en `-db`
+  (en desenvolvemento `./.dev/pairsrv/syncply.db`).
 
 ### HTTPS e modo de desenvolvemento
 
@@ -164,15 +156,13 @@ drop-in do servizo): permite `http` e as cookies van sen `Secure`.
 ### Web dos usuarios e código de vinculación
 
 Na raíz de pairsrv (`/`; en desenvolvemento `make web`,
-`http://127.0.0.1:8090`) o usuario entra co **usuario e contrasinal de
-SFTPGo**, que se comproban coa API de SFTPGo (`GET /api/v2/user/token`;
-`sftpgo.apiURL`). Se ten activado o segundo factor en SFTPGo, indica tamén
-ese código. Dentro ve:
+`http://127.0.0.1:8090`) o usuario entra co seu **usuario e contrasinal**.
+Dentro ve:
 
 - o **código de vinculación**: 6 díxitos que cambian cada 30 s, cunha barra
   co tempo restante (a páxina recárgase soa; sen JavaScript). É un TOTP
-  cun segredo por usuario xerado e gardado por pairsrv (no seu estado), non
-  o 2FA de SFTPGo: non fai falta ningunha app autenticadora. Se o código
+  cun segredo por usuario xerado e gardado por pairsrv (no seu estado): non
+  fai falta ningunha app autenticadora. Se o código
   actual xa se usou, mostra o seguinte, que xa se acepta;
 - as **descargas** do cliente (`web.downloads`; pairsrv serve os ficheiros
   dun directorio en `/descargas/` con `-downloads`; en desenvolvemento,
@@ -189,16 +179,15 @@ ese código. Dentro ve:
   botón **Revogar…** en cada un: leva a unha páxina de confirmación (sen a
   recarga automática da principal) e o equipo deixa de sincronizar ao
   momento. Desde a web non se pide o código de vinculación, porque o
-  usuario xa entrou co seu contrasinal de SFTPGo; desde o cliente doutro
-  equipo segue facendo falta;
-- unha ligazón **Os meus ficheiros** (na barra e en «Recursos») ao WebClient
-  de SFTPGo, para ver, descargar e subir ficheiros desde o navegador.
-  URL en `web.filesURL` (p. ex. `https://ficheiros.example.org/web/client`;
-  `init.sh` xérraa co dominio de SFTPGo) ou, se falta, na variable
-  `SYNCPLY_FILES_URL` (`deploy/compose.yaml` constrúea con `SFTPGO_DOMAIN`, así
-  que as instalacións anteriores teñen a ligazón sen tocar nada). Sen
-  ningunha das dúas non se mostra. En desenvolvemento o WebClient está en
-  `http://127.0.0.1:8091/web/client`.
+  usuario xa entrou co seu contrasinal; desde o cliente doutro equipo
+  segue facendo falta;
+- **Os meus ficheiros** (`/ficheiros/`, [internal/webfiles](internal/webfiles)
+  e [internal/files](internal/files)): ver, descargar, subir, crear
+  carpetas, renomear e borrar (a unha papeleira en `.stversions/papeleira`
+  de cada recurso, `files.trashDays`). Non mostra nin deixa tocar os
+  ficheiros internos de Syncthing (`.stfolder`, `.stversions`,
+  `~syncthing~*`…). Despois de cada cambio pide un escaneo ao Syncthing do
+  servidor.
 
 Sesión en memoria (15 min sen actividade) con cookie `HttpOnly`,
 `SameSite=Strict` e `Secure` (agás en desenvolvemento); POST só da mesma orixe; `Cache-Control: no-store`; 5 contrasinais
@@ -213,70 +202,53 @@ incorrectos seguidos bloquean o usuario 5 min nesta web.
 - Un código non se pode reutilizar; 5 fallos seguidos bloquean o usuario 5 min.
 - Límite de equipos por usuario (`maxDevicesPerUser`).
 - Un equipo vinculado a un usuario non pode vinculalo outro.
-- O estado garda en `./.dev/pairsrv/syncply.db` (SQLite con migracións en
-  `internal/store/migrations`; só o hash dos tokens). Un `state.json` de
-  versións anteriores impórtase ao arrancar e queda coma `state.json.migrado`.
+- O estado garda en `./.dev/pairsrv/syncply.db` (só o hash dos tokens).
 
 ### Panel de administración (`/admin/`)
 
-Para xestionar usuarios e recursos sen entrar en SFTPGo (en
-desenvolvemento `http://127.0.0.1:8090/admin/`; na web dos usuarios hai unha
-ligazón ao pé). Entra un **administrador de SFTPGo** coas súas credenciais
-(e o seu 2FA se o ten). Cada operación faise coa **API REST de SFTPGo co
-token dese administrador** (`internal/sftpgo/panel.go`), non escribindo na
-BD, así que valen os seus permisos e as validacións de SFTPGo; os cambios
-chegan a Syncthing co aviso do xestor de eventos (~1 s).
+Para xestionar usuarios e recursos (en desenvolvemento
+`http://127.0.0.1:8090/admin/`, co usuario `admin` e o contrasinal
+`syncply-dev-admin-NON-USAR-EN-PRODUCION`; na web dos usuarios hai unha
+ligazón ao pé). O primeiro administrador créase ao arrancar con
+`PAIRSRV_ADMIN_USER` e `PAIRSRV_ADMIN_PASSWORD` se aínda non hai ningún;
+`pairsrv admin-password -db … NOME` crea outro ou cambia un contrasinal. Os
+cambios chegan a Syncthing ao momento.
 
 - **Usuarios:** listaxe con estado, grupos, recursos que sincroniza e número
-  de equipos; crear, cambiar o contrasinal, cambiar os grupos e borrar
-  (escribindo o nome para confirmar). Os creados no panel **non teñen
-  carpeta persoal**: directorio persoal `<admin.homesDir>/<usuario>` con
-  só `list` e `download` en `/` (pairsrv non o ofrece), grupo primario
-  `syncthing` e os grupos escollidos como secundarios. O panel só cambia os
-  grupos **secundarios**; os primarios e os de pertenza vense pero
-  cámbianse en SFTPGo.
-- **Grupos:** cada grupo creado no panel leva **un único recurso**: un
-  cartafol virtual co mesmo nome en `<admin.groupsDir>/<grupo>`, montado en
-  `/<grupo>` con todos os permisos (así os membros recíbeno en Syncthing).
-  Só se poden borrar desde o panel os grupos con ese formato e sen membros;
-  bórranse o grupo e o cartafol en SFTPGo, os ficheiros quedan no disco.
-- Ao **borrar un usuario** desde o panel, pairsrv esquece tamén os seus
-  equipos e o segredo do código; ao crear un usuario, igual (por se houbo
-  antes outro co mesmo nome borrado directamente en SFTPGo, que si deixa o
-  rexistro en pairsrv).
+  de equipos; crear, cambiar o contrasinal, cambiar os grupos, desactivar e
+  borrar (escribindo o nome para confirmar). Os creados no panel **non teñen
+  carpeta persoal**.
+- **Grupos:** cada grupo creado no panel leva **un único recurso** co mesmo
+  nome en `<admin.groupsDir>/<grupo>`, con escritura para os membros. Só se
+  poden borrar os grupos con ese formato e sen membros; os ficheiros quedan
+  no disco. Os grupos importados de SFTPGo con outro formato vense, pero non
+  se cambian desde o panel.
+- Ao **borrar un usuario**, pairsrv esquece tamén os seus equipos e o
+  segredo do código; ao crear un usuario, igual.
 - Nomes: letras e números ASCII, `.`, `_` e `-` (ata 64; van en rutas do
-  disco). Contrasinais de polo menos 8 caracteres (e as regras de SFTPGo).
-- Seguridade: cookie propia (`Path=/admin/`) coas mesmas protección ca a web
-  dos usuarios; a sesión remata cando caduca o token de SFTPGo (20 min) ou
-  tras 15 min sen uso; 5 contrasinais incorrectos bloquean ese
-  administrador 5 min no panel. As restricións de IP dos administradores de
-  SFTPGo aplícanse á IP de pairsrv.
+  disco). Contrasinais de polo menos 8 caracteres.
+- Seguridade: cookie propia (`Path=/admin/`) coas mesmas proteccións ca a web
+  dos usuarios; a sesión remata tras 15 min sen uso; 5 contrasinais
+  incorrectos bloquean ese administrador 5 min no panel.
 - Configuración opcional en `pairsrv.json`:
-  `"admin": {"disabled": false, "homesDir": "/srv/sftpgo/data/usuarios", "groupsDir": "/srv/sftpgo/data/grupos"}`
-  (estes son os valores por defecto; as rutas teñen que estar no disco que
-  comparten SFTPGo e o Syncthing do servidor). Syncthing crea o directorio
-  do recurso se aínda non existe; SFTPGo, cando entra un usuario.
-
-## Ficheiros de Syncthing en SFTPGo
-
-Un grupo **primario** `syncthing` oculta en SFTPGo (`deny_policy` 1) os
-ficheiros internos de Syncthing: `.stfolder`, `.stversions`, `.stignore`,
-`~syncthing~*` e `.syncthing.*.tmp`. Así os usuarios non os ven nin os poden
-borrar (borrar `.stfolder` para a sincronización da carpeta). Os conflitos
-(`*.sync-conflict-*`) si se ven: son contido do usuario. Os patróns de `/`
-só se herdan dun grupo primario; ao integrar en SFTPGo isto debería ir no
-código.
+  `"admin": {"disabled": false, "groupsDir": "/srv/syncply/data/grupos"}`
+  (valores por defecto; a ruta ten que estar no disco que comparten pairsrv
+  e o Syncthing do servidor). Syncthing crea o directorio do recurso se
+  aínda non existe.
 
 ## Datos de proba
 
-[dev/sftpgo-demo.json](dev/sftpgo-demo.json) (contrasinais
-públicos, só para desenvolvemento). `make proto ARGS=sftpgo-setup` créaos en
-SFTPGo e crea a regra de eventos. Todos teñen o grupo primario `syncthing`:
+[dev/demo.json](dev/demo.json) (contrasinais públicos, só para
+desenvolvemento). `make proto ARGS=seed` (tamén `make demo` e `make fresh`)
+créaos no panel, coma un administrador:
 
-| Usuario | Directorio persoal | `/comun` (grupo `equipo`) | `/arquivo` (grupo) |
-|---------|--------------------|---------------------------|--------------------|
-| alice   | escritura → **sincroniza** | escritura → **sincroniza** | só lectura → non |
-| bob     | só lectura → non   | escritura → **sincroniza** | só lectura → non   |
+| Usuario | `comun` (grupo) | `privado` (grupo) |
+|---------|-----------------|-------------------|
+| alice   | **sincroniza**  | **sincroniza**    |
+| bob     | **sincroniza**  | non               |
+
+Os IDs de Syncthing son aleatorios: `make -s folderid L=comun` mostra o dun
+recurso (úsano os scripts de proba).
 
 ## Cliente `syncply`
 
@@ -357,7 +329,7 @@ URL coa que chegan os contedores), aínda que a web se abra en
 `127.0.0.1:8090`.
 
 Probar a web en desenvolvemento: `make fresh`, `make web` (entrar como
-`alice` co contrasinal de [dev/sftpgo-demo.json](dev/sftpgo-demo.json)),
+`alice` co contrasinal de [dev/demo.json](dev/demo.json)),
 `make ui C=1` e vincular co texto e o código que mostra a web de pairsrv.
 `make blob U=alice` e `make otp U=alice` dan o mesmo texto e código sen
 abrir o navegador (entran na web co contrasinal de proba).
@@ -407,7 +379,7 @@ só `syncply`, instalar con `./syncply` (cun `xdg-open` falso que fai de
 navegador: progreso e redirección á web local), servizo activo, vincular como alice desde a web (texto de vinculación,
 confirmación e código), recibir ficheiros de
 `/comun`, reiniciar o equipo, revogar o equipo e desinstalar. Require o
-contorno en marcha con SFTPGo preparado (`make demo` ou `make fresh`).
+contorno en marcha coas contas de proba (`make demo` ou `make fresh`).
 
 ## Instalador de Windows
 
@@ -552,10 +524,10 @@ Os clientes **actualízanse sós desde o servidor ao que están vinculados**
 ```sh
 make up
 make proto ARGS="init"
-make proto ARGS="sftpgo-setup"               # o mesmo que `pairsrv setup-sftpgo` + datos de proba
+make proto ARGS="seed"                       # contas de proba (dev/demo.json) no panel
 make proto ARGS="pair st-client1 alice"      # le o código na web de pairsrv
 make proto ARGS="pending st-client1"
-make proto ARGS="accept st-client1 sftpgo-folder-comun"
+make proto ARGS="accept st-client1 $(make -s folderid L=comun)"
 make proto ARGS="devices st-client1"
 make proto ARGS="revoke st-client1 st-client3 alice"
 ```
@@ -579,21 +551,13 @@ ningunha garantía**; ver o texto completo en [LICENSE](LICENSE).
   licenzas do código de terceiros que enlaza segundo `go list -deps` e o texto
   da AGPL). Os paquetes do cliente instálano xunto a `syncply`; a imaxe de
   pairsrv lévao en `/usr/share/licenses/syncply/`.
-- **Syncthing** (embebido nos paquetes do cliente e no servidor) é MPL-2.0 e
-  **SFTPGo**, AGPL-3.0: ambos son compatibles con esta licenza.
-- **Termos adicionais de SFTPGo** ([NOTICE](https://github.com/drakkan/sftpgo/blob/main/NOTICE),
-  AGPL §7): quen ofrece SFTPGo pola rede configurándoo desde unha interface
-  propia (pairsrv crea usuarios e grupos desde `/admin/` e comproba
-  contrasinais coa súa API) ten que (1) atribuír claramente o proxecto SFTPGo,
-  (2) non dar a entender que SFTPGo o avala nin que hai relación co proxecto e
-  (3) ofrecer a todas as persoas usuarias unha ligazón ao código fonte da
-  versión de SFTPGo usada no seu repositorio. O pé das webs de pairsrv faino
-  coa versión `pairing.SFTPGoVersion` (`internal/pairing/web.go`): se
-  despregas outra versión de SFTPGo ou unha modificada, cambia esa constante ou
-  a ligazón.
-- **Interface de SFTPGo:** o tema do WebAdmin e do WebClient (KeenThemes:
-  HTML, CSS, JS e iconas `ki-*`) **non é software libre**. Só se pode usar
-  dentro do produto SFTPGo, e as interfaces de SFTPGo baseadas nel non se
-  poden usar en obras derivadas sen permiso explícito do equipo de SFTPGo (ver
-  a sección «License» do seu README). Por iso as webs de Syncply non copian
-  nada del: usan `internal/brand`.
+- **Syncthing** (embebido nos paquetes do cliente e no servidor) é MPL-2.0,
+  compatible con esta licenza.
+- **SFTPGo** (AGPL-3.0-only) usouse ata a v0.6.x (ata a v0.5.x como servidor
+  de contas e ficheiros; na v0.6.x só para importar as súas contas). Desde a
+  v0.7.0 Syncply non o leva nin o ofrece, así que xa non aplican os seus
+  termos adicionais (NOTICE, AGPL §7). Non se usa código de SFTPGo: os
+  contrasinais importados (bcrypt e argon2id, formatos estándar) compróbanse
+  con `golang.org/x/crypto`. O tema do WebAdmin e do WebClient de SFTPGo (KeenThemes) **non é
+  software libre**: as webs de Syncply non copian nada del e usan
+  `internal/brand`.

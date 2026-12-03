@@ -87,7 +87,7 @@ LABEL org.opencontainers.image.source="https://github.com/lindae-coop/syncply" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.version="$VERSION"
 # /state créase co dono 1000 para que un volume novo herde ese dono: pairsrv
-# corre co mesmo UID que SFTPGo e Syncthing.
+# corre co mesmo UID ca Syncthing (comparten os ficheiros dos recursos).
 RUN mkdir -p /state && chown 1000:1000 /state
 COPY --from=build /pairsrv /usr/local/bin/pairsrv
 COPY --from=build /descargas /descargas

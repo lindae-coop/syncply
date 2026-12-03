@@ -1,14 +1,12 @@
 package pairing
 
 // Panel de administración (/admin/): xestionar usuarios, grupos e a súa
-// pertenza sen entrar en SFTPGo. O administrador entra coas súas credenciais
-// de SFTPGo e cada operación faise coa API de SFTPGo co seu token (ver
-// internal/sftpgo/panel.go), así que valen os seus permisos e validacións.
+// pertenza. As operacións fainas o AdminBackend (internal/accounts).
 //
 // Seguridade: igual que a web dos usuarios (guard: CSP, comprobación de
 // orixe nos POST, no-store) e cookie propia con Path=/admin/, HttpOnly,
-// SameSite=Strict e Secure. A sesión dura como moito o que o token de
-// SFTPGo (20 min en 2.7.6) e caduca antes se non se usa.
+// SameSite=Strict e Secure. A sesión caduca se non se usa (e, se o backend
+// o indica en Expires, nese momento).
 
 import (
 	"context"
@@ -29,7 +27,7 @@ var (
 	ErrGroupInUse = errors.New("o grupo aínda ten membros; quítaos antes")
 )
 
-// AdminBackend inicia sesións de administración (SFTPGo).
+// AdminBackend inicia sesións de administración.
 type AdminBackend interface {
 	// Login: credenciais incorrectas → ErrBadLogin.
 	Login(ctx context.Context, user, password, otp string) (AdminSession, error)
@@ -152,7 +150,7 @@ type adminPage struct {
 	Error   string
 	Flash   string
 	FlashOK bool
-	Minutes int // minutos ata que caduque o acceso a SFTPGo (0: sen dato)
+	Minutes int // minutos ata que caduque a sesión do backend (0: sen dato)
 	Users   []adminUserRow
 	Groups  []AdminGroup
 	// Grupos que se poden asignar (secundarios).
@@ -284,7 +282,7 @@ func (w *Web) adminSession(r *http.Request) *adminSession {
 
 func (w *Web) dropAdmin(rw http.ResponseWriter, r *http.Request) { w.admins.Drop(rw, r) }
 
-// adminExpired: se SFTPGo xa non acepta o token, pecha a sesión e volve ao
+// adminExpired: se o backend xa non acepta a sesión (401), pecha a sesión e volve ao
 // formulario de entrada.
 func (w *Web) adminExpired(rw http.ResponseWriter, r *http.Request, err error) bool {
 	var sc interface{ StatusCode() int }
@@ -335,7 +333,7 @@ func publicMessage(err error) string {
 	var pm interface{ PublicMessage() string }
 	if errors.As(err, &pm) {
 		if m := pm.PublicMessage(); m != "" && m != ":" {
-			return "SFTPGo: " + m
+			return m
 		}
 	}
 	return "Erro na operación; mira o rexistro de pairsrv."

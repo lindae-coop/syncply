@@ -63,3 +63,25 @@ func TestDownloads(t *testing.T) {
 		t.Errorf("descarga lenta: %d de %d bytes, %v", n, len(big), err)
 	}
 }
+
+func TestCheckOldState(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "syncply.db")
+	if err := checkOldState(db); err != nil {
+		t.Fatalf("instalación nova: %v", err)
+	}
+	// v0.5.x: state.json sen BD → non arranca.
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOldState(db); err == nil {
+		t.Fatal("arrancou cun state.json de v0.5.x sen BD")
+	}
+	// Con BD (xa migrada por v0.6.x) segue.
+	if err := os.WriteFile(db, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOldState(db); err != nil {
+		t.Fatalf("con BD: %v", err)
+	}
+}

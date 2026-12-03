@@ -1,10 +1,10 @@
 # Servidor syncply para produción: Syncthing + pairsrv detrás de Caddy (HTTPS
 # con Let's Encrypt), e descubrimento e relay propios para o P2P dos
-# clientes. SFTPGo queda só para importar as contas das instalacións
-# anteriores (ver PLAN-SEN-SFTPGO.md). Ver deploy/README.md.
+# clientes. Ver deploy/README.md.
 #
 # Segredos e dominios en deploy/.env e configuración de pairsrv en
-# deploy/pairsrv.json: créaos `./init.sh`.
+# deploy/pairsrv.json: créaos `./init.sh`. Arrancar con `make up` (aplica
+# antes as migracións de .env das versións anteriores).
 #
 # Syncthing e pairsrv corren co UID/GID 1000, para que os dous poidan escribir
 # os mesmos ficheiros e pairsrv usar o socket da API de Syncthing.
@@ -18,7 +18,7 @@ services:
       - "${HTTPS_PORT:-443}:443"
     environment:
       SYNCPLY_DOMAIN: ${SYNCPLY_DOMAIN:?falta SYNCPLY_DOMAIN en .env}
-      SFTPGO_DOMAIN: ${SFTPGO_DOMAIN:?falta SFTPGO_DOMAIN en .env}
+      NUBE_DOMAIN: ${NUBE_DOMAIN:?falta NUBE_DOMAIN en .env (make up migra o SFTPGO_DOMAIN anterior)}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro,z
       - caddy-data:/data
@@ -26,29 +26,10 @@ services:
     depends_on: [pairsrv]
     restart: unless-stopped
 
-  # Desde v0.6.0 SFTPGo non arranca (perfil «sftpgo»): pairsrv importa unha
-  # vez a súa BD (volume sftpgo-lib, só lectura) e despois as contas viven en
-  # Syncply. Consérvase para poder volver á v0.5.x (ver README.md,
-  # «Actualizar desde v0.5.x»); desaparecerá na v0.7.0. `make up` para e
-  # borra o contedor das instalacións anteriores.
-  sftpgo:
-    image: docker.io/drakkan/sftpgo:v2.7.6-alpine
-    profiles: ["sftpgo"]
-    environment:
-      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
-      SFTPGO_DEFAULT_ADMIN_USERNAME: ${SFTPGO_ADMIN_USER:?falta SFTPGO_ADMIN_USER en .env}
-      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?falta SFTPGO_ADMIN_PASSWORD en .env}
-      # Subidas atómicas (a un temporal e renomear): Syncthing non ve
-      # ficheiros a medio subir.
-      SFTPGO_COMMON__UPLOAD_MODE: "1"
-    volumes:
-      - sftpgo-lib:/var/lib/sftpgo
-      - data:/srv/sftpgo/data
-    restart: "no"
-
   # Syncthing do servidor: a API só nun socket Unix dentro do seu volume (sen
-  # porto TCP), con API key. Os usuarios gárdanse en /srv/sftpgo/data, a
-  # mesma ruta que en SFTPGo, para que as rutas valan tal cal.
+  # porto TCP), con API key. Os recursos están en /srv/syncply/data (o
+  # volume data; ata v0.6.x montábase en /srv/sftpgo/data e pairsrv migra as
+  # rutas).
   syncthing:
     image: docker.io/syncthing/syncthing:2.1.7
     hostname: syncply-server
@@ -66,12 +47,12 @@ services:
     # Antes, o directorio de datos pásase a 1000 (só a raíz, non recursivo):
     # un volume novo pode quedar de root e entón nin Syncthing nin pairsrv
     # poden crear os directorios dos recursos.
-    entrypoint: ["/bin/sh", "-c", "chown 1000:1000 /srv/sftpgo/data && exec /bin/entrypoint.sh /bin/syncthing"]
+    entrypoint: ["/bin/sh", "-c", "chown 1000:1000 /srv/syncply/data && exec /bin/entrypoint.sh /bin/syncthing"]
     healthcheck:
       disable: true # o da imaxe consulta o porto 8384, que aquí non existe
     volumes:
       - syncthing:/var/syncthing
-      - data:/srv/sftpgo/data
+      - data:/srv/syncply/data
     restart: unless-stopped
 
   # Descubrimento global propio para o P2P: os clientes anuncian aquí os
@@ -106,25 +87,22 @@ services:
         VERSION: ${SYNCPLY_VERSION:-dev}
     image: localhost/syncply-pairsrv:latest
     command: ["-config", "/etc/pairsrv.json",
-              "-state", "/state/state.json",
+              "-db", "/state/syncply.db",
               "-listen", ":8080",
-              "-hook-listen", ":8081",
               "-downloads", "/descargas",
               "-reconcile", "5m"]
     environment:
       ST_URL: unix:///st/gui.sock
       ST_APIKEY: ${ST_APIKEY}
-      PAIRSRV_HOOK_TOKEN: ${PAIRSRV_HOOK_TOKEN:?falta PAIRSRV_HOOK_TOKEN en .env}
       # Administrador inicial do panel se aínda non hai ningún (instalación
-      # nova). Nas que veñen de SFTPGo impórtase o seu e isto non fai nada.
-      PAIRSRV_ADMIN_USER: ${SFTPGO_ADMIN_USER:?falta SFTPGO_ADMIN_USER en .env}
-      PAIRSRV_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:?falta SFTPGO_ADMIN_PASSWORD en .env}
+      # nova); se xa hai administradores, non fai nada.
+      PAIRSRV_ADMIN_USER: ${ADMIN_USER:?falta ADMIN_USER en .env}
+      PAIRSRV_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?falta ADMIN_PASSWORD en .env}
     volumes:
       - ./pairsrv.json:/etc/pairsrv.json:ro,z
       - pairsrv-state:/state
-      - sftpgo-lib:/sftpgo:ro
       # Web de ficheiros: o disco dos recursos, na mesma ruta ca Syncthing.
-      - data:/srv/sftpgo/data
+      - data:/srv/syncply/data
       - syncthing:/st:ro
       - discosrv:/discosrv:ro
       - relaysrv:/relaysrv:ro
@@ -134,7 +112,6 @@ services:
 volumes:
   caddy-data: {}
   caddy-config: {}
-  sftpgo-lib: {}
   data: {}
   syncthing: {}
   pairsrv-state: {}

@@ -369,3 +369,17 @@ func TestAdmins(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMovedDataPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"/srv/sftpgo/data":         "/srv/syncply/data",
+		"/srv/sftpgo/data/grupos":  "/srv/syncply/data/grupos",
+		"/srv/sftpgo/database":     "/srv/sftpgo/database",
+		"/srv/syncply/data/grupos": "/srv/syncply/data/grupos",
+		"/datos/grupos":            "/datos/grupos",
+	} {
+		if got := MovedDataPath(in); got != want {
+			t.Errorf("%s → %s, esperábase %s", in, got, want)
+		}
+	}
+}

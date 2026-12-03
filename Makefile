@@ -1,13 +1,13 @@
 COMPOSE  ?= podman-compose
 NODES    := st-server st-client1 st-client2 st-client3
 CLIENTS  := st-client1 st-client2 st-client3
-SERVICES := sftpgo $(NODES) pairsrv
+SERVICES := $(NODES) pairsrv
 CLIENT_IMAGE := localhost/syncply-client-dev:latest
 ARGS     ?= status
 C        ?= 1
 RUN      := $(COMPOSE) run --rm tools
 
-.PHONY: help up down restart logs proto demo fresh ui web otp blob dist dist-windows installtest updatetest deploytest update-key winvm-install wintest winupdatetest status test clean
+.PHONY: help up down restart logs proto demo fresh ui web otp blob folderid dist dist-windows installtest updatetest deploytest update-key winvm-install wintest winupdatetest status test clean
 
 # Paquete de Linux: cliente xenérico, o mesmo para todos os servidores (o
 # servidor indícao o texto de vinculación).
@@ -23,21 +23,21 @@ ST_WIN_SHA := 3ce7da770f546a8d02b65b2e7ee31f2a3b8b7c3f990ede045590cca4172ecfe1
 DIST_WIN   := dist/syncply-windows-amd64.exe
 
 help:
-	@echo "make up       - arranca SFTPGo, o Syncthing do servidor, pairsrv e os clientes (syncply + o seu Syncthing)"
+	@echo "make up       - arranca o Syncthing do servidor, pairsrv e os clientes (syncply + o seu Syncthing)"
 	@echo "make demo     - parte de cero e valida o fluxo completo"
-	@echo "make fresh    - parte de cero con SFTPGo preparado e sen emparellar (para probar a web)"
+	@echo "make fresh    - parte de cero coas contas de proba (dev/demo.json) e sen emparellar (para probar a web)"
 	@echo "make ui C=1   - abre no navegador a web do cliente 1 (como o acceso directo)"
-	@echo "make web      - abre a web de pairsrv (entrar como usuario de SFTPGo e ver o código de vinculación)"
+	@echo "make web      - abre a web de pairsrv (entrar como alice ou bob, ou en /admin/ como admin)"
 	@echo "make otp U=alice - código de vinculación actual dun usuario de proba (o mesmo que mostra a web)"
 	@echo "make blob U=alice - texto de vinculación dun usuario de proba (o mesmo que mostra a web)"
 	@echo "make dist     - paquete de Linux (dist/syncply-linux-amd64.tar.gz: syncply autoinstalable)"
 	@echo "make dist-windows - instalador de Windows (dist/syncply-windows-amd64.exe, autoinstalable)"
-	@echo "make installtest - proba o paquete nun Debian con systemd (require make up e SFTPGo preparado)"
+	@echo "make installtest - proba o paquete nun Debian con systemd (require make fresh e make dist)"
 	@echo "make updatetest  - proba a actualización automática do cliente de Linux (v0.0.1 → v0.0.2) nun Debian"
-	@echo "make deploytest  - proba deploy/ en local (HTTPS, *.localhost) e a actualización do servidor desde v0.5.0"
+	@echo "make deploytest  - proba deploy/ en local (HTTPS, *.internal) e a actualización do servidor desde v0.6.1"
 	@echo "make update-key  - xera a clave do proxecto para asinar as actualizacións (.keys/, unha vez)"
 	@echo "make winvm-install WIN_ISO=... - instala Windows 11 (desatendido) na VM de probas (.winvm)"
-	@echo "make wintest  - proba o instalador de Windows na VM (require make up, SFTPGo preparado e make dist-windows)"
+	@echo "make wintest  - proba o instalador de Windows na VM (require make fresh e make dist-windows)"
 	@echo "make winupdatetest - proba a actualización automática do cliente de Windows na VM (v0.0.1 → v0.0.2)"
 	@echo "make status   - estado de dispositivos, carpetas e conexións"
 	@echo "make test     - tests unitarios"
@@ -48,7 +48,7 @@ help:
 	@echo "make clean    - para e borra ./.dev (estado dos nodos)"
 
 up:
-	@mkdir -p dist $(addprefix .dev/,$(NODES) syncply-client1 syncply-client2 syncply-client3 pairsrv sftpgo/lib sftpgo/data)
+	@mkdir -p dist $(addprefix .dev/,$(NODES) syncply-client1 syncply-client2 syncply-client3 pairsrv data)
 	@podman image exists $(CLIENT_IMAGE) || $(COMPOSE) build st-client1
 	$(COMPOSE) up -d $(SERVICES)
 
@@ -64,20 +64,17 @@ logs:
 proto:
 	$(RUN) go run ./cmd/stproto $(ARGS)
 
-# demo e fresh: SFTPGo prepárase antes de arrancar pairsrv, que importa os
-# seus usuarios ao arrancar (o mesmo que ao actualizar desde v0.5.x).
+# demo e fresh: stproto crea as contas de proba (dev/demo.json) no panel
+# /admin/ de pairsrv, coma un administrador.
 demo:
 	$(MAKE) clean
-	$(MAKE) up SERVICES="$(filter-out pairsrv,$(SERVICES))"
-	$(RUN) sh -c 'go run ./cmd/stproto init && go run ./cmd/stproto sftpgo-setup'
-	$(COMPOSE) up -d pairsrv
+	$(MAKE) up
 	$(RUN) go run ./cmd/stproto demo
 
 fresh:
 	$(MAKE) clean
-	$(MAKE) up SERVICES="$(filter-out pairsrv,$(SERVICES))"
-	$(RUN) sh -c 'go run ./cmd/stproto init && go run ./cmd/stproto sftpgo-setup'
-	$(COMPOSE) up -d pairsrv
+	$(MAKE) up
+	$(RUN) sh -c 'go run ./cmd/stproto init && go run ./cmd/stproto seed'
 
 # Igual que `syncply open` no acceso directo: pídelle ao daemon unha URL dun só
 # uso e ábrea no navegador do equipo.
@@ -95,6 +92,11 @@ otp:
 
 blob:
 	@$(RUN) go run ./cmd/stproto blob $(U) 2>/dev/null | tail -1
+
+# ID de Syncthing dun recurso de grupo (aleatorio): make -s folderid L=comun
+L ?= comun
+folderid:
+	@$(RUN) go run ./cmd/stproto folderid $(L) 2>/dev/null | tail -1 | tr -d "\r"
 
 # Linux: syncply autoinstalable con Syncthing dentro (etiqueta
 # embedsyncthing), nun tar para conservar o permiso de execución.

@@ -226,7 +226,7 @@ type Caller struct {
 }
 
 // Authenticate identifica o equipo polo seu token. Os equipos de usuarios que
-// xa non poden acceder (desactivados ou eliminados en SFTPGo) son rexeitados.
+// xa non poden acceder (desactivados ou eliminados) son rexeitados.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Caller, error) {
 	if token == "" {
 		return nil, ErrUnauthorized
@@ -297,7 +297,7 @@ func (s *Service) Revoke(ctx context.Context, c *Caller, deviceID, otp string) e
 }
 
 // RevokeByUser elimina un equipo do usuario sen código de vinculación: para
-// a web de pairsrv, onde o usuario xa entrou co seu contrasinal de SFTPGo.
+// a web de pairsrv, onde o usuario xa entrou co seu contrasinal.
 func (s *Service) RevokeByUser(ctx context.Context, user, deviceID string) error {
 	return s.revoke(ctx, user, deviceID, func(*UserState) error { return nil })
 }
@@ -340,7 +340,7 @@ type Code struct {
 }
 
 // PairingCode devolve o código de vinculación que debe ver agora o usuario
-// (na web de pairsrv, despois de identificarse en SFTPGo). A primeira vez
+// (na web de pairsrv, despois de identificarse). A primeira vez
 // créase o seu segredo. Se o código do paso actual xa se usou, devolve o do
 // seguinte, que xa se acepta, para que o que se mostra sempre valla.
 func (s *Service) PairingCode(ctx context.Context, user string) (*Code, error) {

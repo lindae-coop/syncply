@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -43,8 +44,11 @@ func main() {
 	switch os.Args[1] {
 	case "init":
 		err = cmdInit(ctx)
-	case "sftpgo-setup":
-		err = cmdSFTPGoSetup(ctx)
+	case "seed":
+		err = cmdSeed(ctx)
+	case "folderid": // folderid <recurso>
+		need(args, 1)
+		err = cmdFolderID(ctx, args[0])
 	case "otp": // otp <usuario>
 		need(args, 1)
 		err = cmdOTP(ctx, args[0])
@@ -86,7 +90,8 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `uso: stproto <orde>
   init                         configura os nodos (sen descubrimento global nin relays)
-  sftpgo-setup                 crea en SFTPGo os datos de dev/sftpgo-demo.json
+  seed                         crea no panel de pairsrv os grupos e usuarios de dev/demo.json
+  folderid <recurso>           ID de Syncthing dun recurso de grupo (p. ex. comun)
   otp <usuario>                código de vinculación actual dun usuario de proba
   blob <usuario>               texto de vinculación dun usuario de proba
   pair <cliente> <usuario> [otp]  emparella vía pairsrv (sen otp: lése na
@@ -257,16 +262,11 @@ func cmdStatus(ctx context.Context) error {
 	return nil
 }
 
-// IDs das carpetas que pairsrv crea a partir de SFTPGo.
-const (
-	fComun = "sftpgo-folder-comun" // cartafol virtual do grupo "equipo"
-	fAlice = "sftpgo-home-alice"   // directorio persoal de alice
-)
-
-// cmdDemo executa o fluxo completo con SFTPGo e pairsrv e verifica cada paso.
-// Usuarios (dev/sftpgo-demo.json): alice ten escritura no seu directorio e en
-// /comun; bob só en /comun; ningún en /arquivo. alice usa st-client1 e
-// st-client3; bob, st-client2.
+// cmdDemo executa o fluxo completo con pairsrv e verifica cada paso.
+// Usuarios (dev/demo.json, creados no panel): alice está nos grupos comun e
+// privado; bob, só en comun. alice usa st-client1 e st-client3; bob,
+// st-client2. Os IDs das carpetas de Syncthing son aleatorios: búscanse pola
+// etiqueta (o nome do grupo).
 func cmdDemo(ctx context.Context) error {
 	step := func(s string) { fmt.Printf("\n### %s\n", s) }
 	expect := func(err error, code int, what string) error {
@@ -277,16 +277,11 @@ func cmdDemo(ctx context.Context) error {
 		return nil
 	}
 
-	// make demo prepara SFTPGo antes de arrancar pairsrv, que importa os
-	// seus usuarios (o mesmo que ao actualizar unha instalación ata v0.5.x).
-	step("Inicializar nodos e preparar SFTPGo")
+	step("Inicializar nodos e crear as contas no panel")
 	if err := cmdInit(ctx); err != nil {
 		return err
 	}
-	if err := cmdSFTPGoSetup(ctx); err != nil {
-		return err
-	}
-	if err := waitPairsrv(ctx); err != nil {
+	if err := cmdSeed(ctx); err != nil {
 		return err
 	}
 	ids := map[string]string{}
@@ -304,26 +299,32 @@ func cmdDemo(ctx context.Context) error {
 
 	clients := []struct {
 		name, user string
-		folders    []string
+		labels     []string
 	}{
-		{"st-client1", "alice", []string{fComun, fAlice}},
-		{"st-client2", "bob", []string{fComun}},
-		{"st-client3", "alice", []string{fComun, fAlice}},
+		{"st-client1", "alice", []string{"comun", "privado"}},
+		{"st-client2", "bob", []string{"comun"}},
+		{"st-client3", "alice", []string{"comun", "privado"}},
 	}
+	fid := map[string]string{} // etiqueta → ID da carpeta
 	for _, c := range clients {
 		step(fmt.Sprintf("Emparellar %s (%s) e aceptar as carpetas ofrecidas", c.name, c.user))
 		if err := cmdPair(ctx, c.name, c.user, ""); err != nil {
 			return err
 		}
 		var offered []string
-		if err := waitFor(ctx, c.name+" recibe as ofertas "+strings.Join(c.folders, ", "), func() (bool, error) {
+		byLabel := map[string]string{}
+		if err := waitFor(ctx, c.name+" recibe as ofertas "+strings.Join(c.labels, ", "), func() (bool, error) {
 			p, err := node(c.name).PendingFolders(ctx)
 			offered = offered[:0]
-			for id := range p {
-				offered = append(offered, id)
+			clear(byLabel)
+			for id, pf := range p {
+				for _, o := range pf.OfferedBy {
+					byLabel[o.Label] = id
+					offered = append(offered, o.Label)
+				}
 			}
-			for _, f := range c.folders {
-				if _, ok := p[f]; !ok {
+			for _, l := range c.labels {
+				if _, ok := byLabel[l]; !ok {
 					return false, err
 				}
 			}
@@ -332,13 +333,17 @@ func cmdDemo(ctx context.Context) error {
 			return err
 		}
 		sort.Strings(offered)
-		want := slices.Clone(c.folders)
+		want := slices.Clone(c.labels)
 		sort.Strings(want)
 		if !slices.Equal(offered, want) {
 			return fmt.Errorf("%s: ofertas %v, esperábanse só %v", c.name, offered, want)
 		}
-		for _, f := range c.folders {
-			if err := cmdAccept(ctx, c.name, f); err != nil {
+		for _, l := range c.labels {
+			if old, ok := fid[l]; ok && old != byLabel[l] {
+				return fmt.Errorf("%s: %s ten outro ID (%s, antes %s)", c.name, l, byLabel[l], old)
+			}
+			fid[l] = byLabel[l]
+			if err := cmdAccept(ctx, c.name, byLabel[l]); err != nil {
 				return err
 			}
 		}
@@ -349,9 +354,10 @@ func cmdDemo(ctx context.Context) error {
 		}
 	}
 
+	fComun, fPriv := fid["comun"], fid["privado"]
 	step("Permisos no servidor")
 	for folder, want := range map[string][]string{
-		fAlice: {"st-client1", "st-client3"},
+		fPriv:  {"st-client1", "st-client3"},
 		fComun: {"st-client1", "st-client2", "st-client3"},
 	} {
 		if err := waitFor(ctx, folder+" compartida con "+strings.Join(want, ", "), func() (bool, error) {
@@ -360,10 +366,6 @@ func cmdDemo(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := node(server).Folder(ctx, "sftpgo-folder-arquivo"); !errors.Is(err, stapi.ErrNotFound) {
-		return fmt.Errorf("arquivo (só lectura) non debería compartirse: %v", err)
-	}
-	fmt.Println("  OK  /arquivo (só lectura) non se comparte")
 
 	step("Introducer: os clientes coñécense e conectan entre eles (P2P)")
 	peers := []string{"st-client1", "st-client2", "st-client3"}
@@ -394,23 +396,12 @@ func cmdDemo(ctx context.Context) error {
 		}
 	}
 
-	step("Sincronización entre clientes e co disco de SFTPGo")
-	if err := syncCheck(ctx, "st-client1", fComun, "st-client2", "st-client3", "sftpgo:shared/comun"); err != nil {
+	step("Sincronización entre clientes e co disco do servidor")
+	if err := syncCheck(ctx, "st-client1", fComun, "st-client2", "st-client3", "srv:grupos/comun"); err != nil {
 		return err
 	}
-	if err := syncCheck(ctx, "st-client3", fAlice, "st-client1", "sftpgo:alice"); err != nil {
+	if err := syncCheck(ctx, "st-client3", fPriv, "st-client1", "srv:grupos/privado"); err != nil {
 		return err
-	}
-
-	step("Ficheiro subido por SFTPGo (API do WebClient) chega aos clientes")
-	name := fmt.Sprintf("subido-%d.txt", time.Now().UnixNano())
-	if err := sftpgoUpload(ctx, "alice", "/comun/"+name, "subido por alice a SFTPGo\n"); err != nil {
-		return err
-	}
-	for _, c := range []string{"st-client1", "st-client2", "st-client3"} {
-		if err := waitExists(ctx, fmt.Sprintf("%s: SFTPGo -> %s", fComun, c), clientFile(c, fComun, name)); err != nil {
-			return err
-		}
 	}
 
 	// Cun escaneo pedido por pairsrv chega en ~2 s (sen esperar polo
@@ -426,18 +417,18 @@ func cmdDemo(ctx context.Context) error {
 		}
 	}
 
-	step("SFTPGo oculta os ficheiros internos de Syncthing")
-	if err := waitExists(ctx, ".stfolder existe no disco de /comun", filepath.Join(nodesMount, "sftpgo/data/shared/comun/.stfolder")); err != nil {
+	step("A web de ficheiros oculta os ficheiros internos de Syncthing")
+	if err := waitExists(ctx, ".stfolder existe no disco de comun", filepath.Join(nodesMount, "data/grupos/comun/.stfolder")); err != nil {
 		return err
 	}
-	names, err := sftpgoList(ctx, "bob", "/comun")
+	page, err := pairsrvList(ctx, "bob", "comun")
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(names, name) || slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, ".st") || strings.HasPrefix(n, "~syncthing~") }) {
-		return fmt.Errorf("listaxe de /comun para bob: %v", names)
+	if !bytes.Contains(page, []byte(webName)) || bytes.Contains(page, []byte(".stfolder")) || bytes.Contains(page, []byte("~syncthing~")) {
+		return fmt.Errorf("a web de ficheiros de bob en comun non mostra %s ou mostra ficheiros de Syncthing", webName)
 	}
-	fmt.Printf("  OK  bob ve /comun sen .stfolder: %v\n", names)
+	fmt.Println("  OK  bob ve comun na web sen .stfolder")
 
 	// A reconciliación periódica de pairsrv está a 5 min (compose.yaml): se
 	// isto pasa en segundos é porque o panel a pide ao momento.
@@ -531,7 +522,7 @@ func cmdDemo(ctx context.Context) error {
 }
 
 // syncCheck crea un ficheiro na carpeta de "from" e agarda que apareza nos
-// destinos: clientes ou "sftpgo:<ruta en /srv/sftpgo/data>".
+// destinos: clientes ou "srv:<ruta en /srv/syncply/data>" (o disco do servidor).
 func syncCheck(ctx context.Context, from, folder string, to ...string) error {
 	name := fmt.Sprintf("ola-%s-%d.txt", from, time.Now().UnixNano())
 	if err := os.WriteFile(clientFile(from, folder, name), []byte("ola desde "+from+"\n"), 0o644); err != nil {
@@ -539,8 +530,8 @@ func syncCheck(ctx context.Context, from, folder string, to ...string) error {
 	}
 	for _, t := range to {
 		dst := clientFile(t, folder, name)
-		if dir, ok := strings.CutPrefix(t, "sftpgo:"); ok {
-			dst = filepath.Join(nodesMount, "sftpgo/data", dir, name)
+		if dir, ok := strings.CutPrefix(t, "srv:"); ok {
+			dst = filepath.Join(nodesMount, "data", dir, name)
 		}
 		if err := waitExists(ctx, fmt.Sprintf("%s: %s -> %s", folder, from, t), dst); err != nil {
 			return err

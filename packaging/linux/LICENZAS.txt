@@ -1,6 +1,6 @@
 Este paquete inclúe:
 
-- syncply: cliente do proxecto Syncply (SFTPGo + Syncthing).
+- syncply: cliente do proxecto Syncply (nube de ficheiros con Syncthing).
   Copyright (C) 2026 Lindæ S. Coop. Galega
   Licenza: GNU Affero General Public License, versión 3 ou (á túa
   elección) calquera versión posterior (SPDX: AGPL-3.0-or-later). O texto

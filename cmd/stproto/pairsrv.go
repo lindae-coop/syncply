@@ -89,7 +89,7 @@ func waitPairsrv(ctx context.Context) error {
 // --- Código de vinculación -------------------------------------------------
 //
 // Fai o que fai o usuario: entra na web de pairsrv co seu usuario e
-// contrasinal de SFTPGo e le o código que se mostra. A web sempre mostra un
+// contrasinal e le o código que se mostra. A web sempre mostra un
 // código aínda non usado.
 
 var (
@@ -304,59 +304,22 @@ func cmdRevoke(ctx context.Context, from, target, user string) error {
 	return err
 }
 
-// pairsrvSetEnabled activa ou desactiva un usuario desde o panel /admin/ de
-// pairsrv, co administrador de SFTPGo (importado ao arrancar pairsrv).
-func pairsrvSetEnabled(ctx context.Context, user string, enabled bool) error {
-	jar, _ := cookiejar.New(nil)
-	hc := &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	post := func(path string, form url.Values) ([]byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, pairsrvURL+path, strings.NewReader(form.Encode()))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		resp, err := hc.Do(req) // segue a redirección a /admin/
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		b, err := io.ReadAll(resp.Body)
-		if err == nil && resp.StatusCode != http.StatusOK {
-			err = fmt.Errorf("panel de pairsrv: %s: HTTP %d", path, resp.StatusCode)
-		}
-		return b, err
-	}
-	if _, err := post("/admin/login", url.Values{"user": {os.Getenv("SFTPGO_ADMIN_USER")},
-		"password": {os.Getenv("SFTPGO_ADMIN_PASSWORD")}}); err != nil {
-		return err
-	}
-	v := map[bool]string{true: "1", false: "0"}[enabled]
-	b, err := post("/admin/users/"+url.PathEscape(user)+"/enabled", url.Values{"enabled": {v}})
-	if err != nil {
-		return err
-	}
-	if !bytes.Contains(b, []byte("okmsg")) {
-		return fmt.Errorf("panel de pairsrv: non se cambiou %s", user)
-	}
-	return nil
-}
-
 var resourceLinkRe = regexp.MustCompile(`href="(/ficheiros/\d+/)"[^>]*>(?:<svg.*?</svg>)?([^<]+)</a>`)
 
-// pairsrvUpload sobe un ficheiro á raíz do recurso label coa web de
-// ficheiros de pairsrv, entrando co contrasinal de proba do usuario.
-func pairsrvUpload(ctx context.Context, user, label, name, content string) error {
+// userFiles entra na web de ficheiros co contrasinal de proba do usuario e
+// devolve a función de petición coa súa sesión e a raíz do recurso label.
+func userFiles(ctx context.Context, user, label string) (do func(method, path, ctype string, body io.Reader) ([]byte, error), root string, err error) {
 	d, err := loadDemo()
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	u := d.user(user)
 	if u == nil {
-		return fmt.Errorf("usuario de proba descoñecido: %s", user)
+		return nil, "", fmt.Errorf("usuario de proba descoñecido: %s", user)
 	}
 	jar, _ := cookiejar.New(nil)
 	hc := &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	do := func(method, path, ctype string, body io.Reader) ([]byte, error) {
+	do = func(method, path, ctype string, body io.Reader) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, method, pairsrvURL+path, body)
 		if err != nil {
 			return nil, err
@@ -377,20 +340,29 @@ func pairsrvUpload(ctx context.Context, user, label, name, content string) error
 	}
 	if _, err := do(http.MethodPost, "/login", "application/x-www-form-urlencoded",
 		strings.NewReader(url.Values{"user": {u.Name}, "password": {u.Password}}.Encode())); err != nil {
-		return err
+		return nil, "", err
 	}
 	idx, err := do(http.MethodGet, "/ficheiros/", "", nil)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	root := ""
 	for _, m := range resourceLinkRe.FindAllSubmatch(idx, -1) {
 		if strings.TrimSpace(string(m[2])) == label {
 			root = string(m[1])
 		}
 	}
 	if root == "" {
-		return fmt.Errorf("web de ficheiros: %s non ten o recurso %s", user, label)
+		return nil, "", fmt.Errorf("web de ficheiros: %s non ten o recurso %s", user, label)
+	}
+	return do, root, nil
+}
+
+// pairsrvUpload sobe un ficheiro á raíz do recurso label coa web de
+// ficheiros de pairsrv.
+func pairsrvUpload(ctx context.Context, user, label, name, content string) error {
+	do, root, err := userFiles(ctx, user, label)
+	if err != nil {
+		return err
 	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -405,4 +377,13 @@ func pairsrvUpload(ctx context.Context, user, label, name, content string) error
 		return fmt.Errorf("web de ficheiros: a subida non foi ben")
 	}
 	return nil
+}
+
+// pairsrvList devolve a páxina da raíz do recurso label na web de ficheiros.
+func pairsrvList(ctx context.Context, user, label string) ([]byte, error) {
+	do, root, err := userFiles(ctx, user, label)
+	if err != nil {
+		return nil, err
+	}
+	return do(http.MethodGet, root, "", nil)
 }

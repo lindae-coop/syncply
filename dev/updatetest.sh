@@ -10,7 +10,7 @@
 # podían actualizar co paquete anterior que publicou v0.5.0.
 # Asina cunha clave de desenvolvemento (.dev/update-dev.key), que o cliente só
 # acepta con SYNCPLY_DEV=1 e SYNCPLY_UPDATE_PUBKEY.
-# Require `make up` (con SFTPGo preparado: make demo ou make fresh). Deixa en
+# Require `make fresh` (ou `make demo`: as contas de proba). Deixa en
 # dist/ o paquete de Linux v0.0.2 (sen manifesto).
 set -eu
 cd "$(dirname "$0")/.."
@@ -36,7 +36,7 @@ publish() { # versión: constrúe e asina os paquetes de Linux
 }
 cleanup() {
 	podman rm -f -t 2 "$name" >/dev/null 2>&1 || true
-	rm -f dist/update.json dist/update.json.sig .dev/sftpgo/data/shared/comun/actualizado-*.txt
+	rm -f dist/update.json dist/update.json.sig .dev/data/grupos/comun/actualizado-*.txt
 }
 wait_version() { # versión: o daemon volveu con ela
 	i=0
@@ -54,7 +54,8 @@ wait_version() { # versión: o daemon volveu con ela
 }
 check_sync() { # versión
 	f=actualizado-$(date +%s).txt
-	echo "despois da actualización" >.dev/sftpgo/data/shared/comun/$f
+	mkdir -p .dev/data/grupos/comun
+	echo "despois da actualización" >.dev/data/grupos/comun/$f
 	i=0
 	until as_ana "$name" test -f /home/ana/syncply/comun/$f; do
 		i=$((i + 1)); [ $i -lt 45 ] || fail "non chegou $f despois de actualizar"; sleep 2
@@ -103,7 +104,8 @@ bin=/home/ana/.local/share/syncply/bin
 [ "$(as_ana "$name" $bin/syncply version)" = "syncply v0.0.1" ] || fail "non é v0.0.1"
 blob=$(make -s blob U=alice)
 otp=$(make -s otp U=alice | cut -d' ' -f1)
-as_ana "$name" env BLOB="$blob" OTP="$otp" bash -c '
+fid=$(make -s folderid L=comun)
+as_ana "$name" env BLOB="$blob" OTP="$otp" FID="$fid" bash -c '
 set -eu
 U=$(~/.local/share/syncply/bin/syncply open -print); B=${U%%/login*}
 H=(-H "Origin: $B" -H "Sec-Fetch-Site: same-origin")
@@ -111,8 +113,8 @@ curl -sf -c /tmp/j -o /dev/null "$U"
 r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode linktext="$BLOB" \
 	--data-urlencode otp="$OTP" --data-urlencode device=equipo-actualizado "$B/pair")
 case "$r" in *ok=*) ;; *) echo "ERRO ao vincular: $r"; exit 1 ;; esac
-for i in $(seq 1 30); do curl -s -b /tmp/j "$B/" | grep -q "sftpgo-folder-comun" && break; sleep 2; done
-r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode id=sftpgo-folder-comun \
+for i in $(seq 1 30); do curl -s -b /tmp/j "$B/" | grep -q "elixir=$FID" && break; sleep 2; done
+r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode id="$FID" \
 	--data-urlencode path=/home/ana/syncply/comun "$B/accept")
 case "$r" in *ok=*) ;; *) echo "ERRO ao aceptar: $r"; exit 1 ;; esac
 curl -s -b /tmp/j "$B/devices" | grep -q "Syncply <strong>v0.0.1</strong>" || { echo "ERRO: a web non mostra v0.0.1"; exit 1; }'

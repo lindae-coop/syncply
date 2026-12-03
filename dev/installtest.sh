@@ -6,7 +6,7 @@
 #   navegador: segue a páxina de progreso ata a web local) → servizo de usuario
 #   activo → vincular como alice desde a web → aceptar /comun e recibir
 #   ficheiros → reiniciar o equipo → desinstalar.
-# Require `make up` (con SFTPGo preparado: make demo ou make fresh) e `make dist`.
+# Require `make fresh` (ou `make demo`: as contas de proba) e `make dist`.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -65,11 +65,14 @@ as_ana "$name" test -f /home/ana/.local/share/syncply/bin/LICENZAS.txt || fail "
 
 echo "### Vincular como alice desde a web (texto + código) e sincronizar /comun"
 # Con make fresh /comun está baleiro: un ficheiro que teña que chegar.
-echo "proba do instalador" >.dev/sftpgo/data/shared/comun/installtest.txt
+mkdir -p .dev/data/grupos/comun
+echo "proba do instalador" >.dev/data/grupos/comun/installtest.txt
+fid=$(make -s folderid L=comun)
+case "$fid" in syncply-*) ;; *) fail "sen ID do recurso comun: $fid" ;; esac
 blob=$(make -s blob U=alice)
 case "$blob" in syncply1:*) ;; *) fail "sen texto de vinculación: $blob" ;; esac
 otp=$(make -s otp U=alice | cut -d' ' -f1)
-as_ana "$name" env BLOB="$blob" OTP="$otp" bash -c '
+as_ana "$name" env BLOB="$blob" OTP="$otp" FID="$fid" bash -c '
 set -eu
 U=$(~/.local/share/syncply/bin/syncply open -print); B=${U%%/login*}
 H=(-H "Origin: $B" -H "Sec-Fetch-Site: same-origin")
@@ -80,8 +83,8 @@ echo "  OK  confirmación: pairsrv:8080 como alice"
 r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode linktext="$BLOB" \
 	--data-urlencode otp="$OTP" --data-urlencode device=portátil-de-ana "$B/pair")
 case "$r" in *ok=*) echo "  OK  vinculado" ;; *) echo "ERRO ao vincular: $r"; exit 1 ;; esac
-for i in $(seq 1 30); do curl -s -b /tmp/j "$B/" | grep -q "sftpgo-folder-comun" && break; sleep 2; done
-r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode id=sftpgo-folder-comun \
+for i in $(seq 1 30); do curl -s -b /tmp/j "$B/" | grep -q "elixir=$FID" && break; sleep 2; done
+r=$(curl -s -b /tmp/j -o /dev/null -w "%{redirect_url}" "${H[@]}" --data-urlencode id="$FID" \
 	--data-urlencode path=/home/ana/syncply/comun "$B/accept")
 case "$r" in *ok=*) echo "  OK  /comun aceptado" ;; *) echo "ERRO ao aceptar: $r"; exit 1 ;; esac
 for i in $(seq 1 45); do [ -n "$(ls ~/syncply/comun 2>/dev/null)" ] && break; sleep 2; done

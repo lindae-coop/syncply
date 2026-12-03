@@ -19,19 +19,14 @@ x-syncthing: &syncthing
   networks: [stnet]
   restart: unless-stopped
 
-x-sftpgo-env: &sftpgo-env
-  SFTPGO_ADMIN_USER: admin
-  SFTPGO_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:-syncply-dev-admin-NON-USAR-EN-PRODUCION}
-
 x-go: &go
   image: docker.io/library/golang:1.27.4-alpine
   working_dir: /src
   environment:
-    <<: *sftpgo-env
-    PAIRSRV_HOOK_TOKEN: ${PAIRSRV_HOOK_TOKEN:-syncply-dev-hook-NON-USAR-EN-PRODUCION}
-    # Administrador inicial de pairsrv se non hai ningún (o mesmo ca SFTPGo).
+    # Administrador inicial de pairsrv se non hai ningún; stproto entra con
+    # el no panel para crear as contas de proba.
     PAIRSRV_ADMIN_USER: admin
-    PAIRSRV_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:-syncply-dev-admin-NON-USAR-EN-PRODUCION}
+    PAIRSRV_ADMIN_PASSWORD: ${SYNCPLY_ADMIN_PASSWORD:-syncply-dev-admin-NON-USAR-EN-PRODUCION}
     ST_APIKEY: ${ST_APIKEY:-syncply-dev-apikey-NON-USAR-EN-PRODUCION}
     # Desenvolvemento: pairsrv e syncply permiten http (en produción, só https
     # detrás dun proxy) e as cookies de pairsrv van sen Secure.
@@ -55,30 +50,14 @@ x-client: &client
   restart: unless-stopped
 
 services:
-  # SFTPGo con BD SQLite. Os datos dos usuarios (/srv/sftpgo/data) móntanse
-  # na mesma ruta en st-server, para que as rutas de SFTPGo valan tal cal.
-  sftpgo:
-    image: docker.io/drakkan/sftpgo:v2.7.6-alpine
-    hostname: sftpgo
-    user: "0:0"
-    environment:
-      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
-      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
-      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${SFTPGO_ADMIN_PASSWORD:-syncply-dev-admin-NON-USAR-EN-PRODUCION}
-    # WebClient para a ligazón «Os meus ficheiros» da web de pairsrv.
-    ports: ["127.0.0.1:8091:8080"]
-    volumes:
-      - ./.dev/sftpgo/lib:/var/lib/sftpgo:z
-      - ./.dev/sftpgo/data:/srv/sftpgo/data:z
-    networks: [stnet]
-    restart: unless-stopped
-
+  # Os datos dos recursos (./.dev/data) móntanse en /srv/syncply/data en
+  # st-server e en pairsrv (web de ficheiros), coma no despregamento.
   st-server:
     <<: *syncthing
     hostname: st-server
     volumes:
       - ./.dev/st-server:/var/syncthing:Z
-      - ./.dev/sftpgo/data:/srv/sftpgo/data:z
+      - ./.dev/data:/srv/syncply/data:z
 
   # No demo: client1 e client3 son de alice, client2 de bob.
   st-client1:
@@ -126,22 +105,19 @@ services:
       - gocache:/root/.cache/go-build
       - gomod:/go/pkg/mod
 
-  # Servizo de emparellamento: le usuarios e permisos da BD de SFTPGo (só
-  # lectura), comproba os contrasinais coa API de SFTPGo e configura
-  # st-server. web.publicURL (dev/pairsrv.json) é http://pairsrv:8080, a URL
-  # coa que chegan os clientes desde a rede do contorno, aínda que a web se
-  # abra en 127.0.0.1:8090. :8080 é a web dos usuarios (código de vinculación e descarga
-  # dos paquetes de ./dist) e a API dos clientes; :8081, a interna para os
-  # avisos do xestor de eventos de SFTPGo. A reconciliación
-  # periódica vai a 5 min para que a demo comprobe que os avisos funcionan.
+  # Servizo de emparellamento, contas, panel /admin/ e web de ficheiros;
+  # configura st-server. web.publicURL (dev/pairsrv.json) é
+  # http://pairsrv:8080, a URL coa que chegan os clientes desde a rede do
+  # contorno, aínda que a web se abra en 127.0.0.1:8090. Serve tamén os
+  # paquetes de ./dist. A reconciliación periódica vai a 5 min para que a
+  # demo comprobe que o panel a pide ao momento.
   pairsrv:
     <<: *go
     hostname: pairsrv
     command: ["go", "run", "./cmd/pairsrv",
               "-config", "dev/pairsrv.json",
-              "-state", "/state/state.json",
+              "-db", "/state/syncply.db",
               "-listen", ":8080",
-              "-hook-listen", ":8081",
               "-downloads", "/dist",
               "-reconcile", "5m"]
     ports: ["127.0.0.1:8090:8080"]
@@ -149,9 +125,8 @@ services:
       - ./:/src:z
       - ./dist:/dist:ro,z
       - ./.dev/pairsrv:/state:Z
-      - ./.dev/sftpgo/lib:/sftpgo:ro,z
       # Web de ficheiros: o disco dos recursos, na mesma ruta ca Syncthing.
-      - ./.dev/sftpgo/data:/srv/sftpgo/data:z
+      - ./.dev/data:/srv/syncply/data:z
       - gocache:/root/.cache/go-build
       - gomod:/go/pkg/mod
     restart: unless-stopped

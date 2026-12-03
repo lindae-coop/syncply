@@ -2,7 +2,6 @@ package pairing
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -89,84 +88,5 @@ func TestSQLStoreDuplicateDeviceRollsBack(t *testing.T) {
 	got, _ := q.Load(ctx)
 	if !reflect.DeepEqual(normalize(got), normalize(sampleState())) {
 		t.Fatal("un Save fallido cambiou o estado")
-	}
-}
-
-func TestImportJSONState(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "state.json")
-
-	// Sen state.json: nada.
-	q := openDB(t)
-	if err := ImportJSONState(ctx, path, q); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := (JSONStore{path}).Save(ctx, sampleState()); err != nil {
-		t.Fatal(err)
-	}
-	if err := ImportJSONState(ctx, path, q); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := q.Load(ctx)
-	if !reflect.DeepEqual(normalize(got), normalize(sampleState())) {
-		t.Fatalf("importado diferente: %+v", got)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("state.json segue no sitio")
-	}
-	if _, err := os.Stat(path + ImportedSuffix); err != nil {
-		t.Fatal(err)
-	}
-
-	// Un state.json novo cunha BD con datos non se importa nin se move.
-	other := &State{Users: map[string]*UserState{"eve": {Secret: "E"}}}
-	(JSONStore{path}).Save(ctx, other)
-	if err := ImportJSONState(ctx, path, q); err != nil {
-		t.Fatal(err)
-	}
-	got, _ = q.Load(ctx)
-	if got.Users["eve"] != nil {
-		t.Fatal("sobrescribiu a BD")
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal("moveu un state.json que non importou")
-	}
-}
-
-// Un state.json real de v0.5.x (formato do JSON) impórtase tal cal.
-func TestImportJSONStateFormat(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "state.json")
-	os.WriteFile(path, []byte(`{
-  "users": {
-    "alice": {
-      "secret": "JBSWY3DPEHPK3PXP",
-      "lastOtpCounter": 59012345,
-      "failures": 0,
-      "devices": [
-        {"id": "MFZWI3D-BONSGYC", "name": "portátil", "addedAt": "2026-11-21T09:12:33.123456Z", "tokenHash": "abc"}
-      ]
-    },
-    "bob": {"lastOtpCounter": 0, "failures": 2, "lockedUntil": "2026-11-22T10:00:00Z", "devices": null}
-  },
-  "folders": ["sftpgo-home-alice"]
-}`), 0o600)
-	q := openDB(t)
-	if err := ImportJSONState(ctx, path, q); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := q.Load(ctx)
-	a := got.Users["alice"]
-	if a == nil || a.Secret != "JBSWY3DPEHPK3PXP" || a.LastOTPCounter != 59012345 || len(a.Devices) != 1 ||
-		a.Devices[0].Name != "portátil" || a.Devices[0].AddedAt.Nanosecond() != 123456000 {
-		t.Fatalf("alice: %+v", a)
-	}
-	if b := got.Users["bob"]; b == nil || b.Failures != 2 || !b.LockedUntil.Equal(time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)) {
-		t.Fatalf("bob: %+v", b)
-	}
-	if !reflect.DeepEqual(got.Folders, []string{"sftpgo-home-alice"}) {
-		t.Fatalf("carpetas: %v", got.Folders)
 	}
 }

@@ -3,12 +3,7 @@ package pairing
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"log"
-	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -48,44 +43,6 @@ type StateStore interface {
 func newState() *State { return &State{Users: map[string]*UserState{}} }
 
 func (s *State) empty() bool { return len(s.Users) == 0 && len(s.Folders) == 0 }
-
-// JSONStore é o almacén das versións ata v0.5.x (state.json). Só se usa
-// para importalo e nas probas.
-type JSONStore struct{ Path string }
-
-func (j JSONStore) Load(context.Context) (*State, error) {
-	s := newState()
-	b, err := os.ReadFile(j.Path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, s); err != nil {
-		return nil, err
-	}
-	if s.Users == nil {
-		s.Users = map[string]*UserState{}
-	}
-	return s, nil
-}
-
-// Save escribe de forma atómica (temporal + rename).
-func (j JSONStore) Save(_ context.Context, s *State) error {
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(j.Path), 0o700); err != nil {
-		return err
-	}
-	tmp := j.Path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, j.Path)
-}
 
 // SQLStore garda o estado nas táboas pairing_users, devices e
 // managed_folders (migración 0001 de internal/store). Save reescribe as
@@ -189,44 +146,6 @@ func (q SQLStore) Save(ctx context.Context, s *State) error {
 		}
 	}
 	return tx.Commit()
-}
-
-// ImportedSuffix engádese ao nome de state.json unha vez importado.
-const ImportedSuffix = ".migrado"
-
-// ImportJSONState pasa o state.json das versións ata v0.5.x a dst, se
-// existe e dst está baleiro, e renoméao a <path>.migrado. Se dst xa ten
-// datos, non toca nada e só avisa (pode ser un state.json restaurado a man).
-func ImportJSONState(ctx context.Context, path string, dst StateStore) error {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	cur, err := dst.Load(ctx)
-	if err != nil {
-		return err
-	}
-	if !cur.empty() {
-		log.Printf("aviso: %s non se importa porque a BD xa ten estado; bórrao se sobra", path)
-		return nil
-	}
-	old, err := JSONStore{path}.Load(ctx)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if err := dst.Save(ctx, old); err != nil {
-		return fmt.Errorf("importando %s: %w", path, err)
-	}
-	if err := os.Rename(path, path+ImportedSuffix); err != nil {
-		return err
-	}
-	n := 0
-	for _, us := range old.Users {
-		n += len(us.Devices)
-	}
-	log.Printf("importado %s: %d usuarios, %d equipos, %d carpetas", path, len(old.Users), n, len(old.Folders))
-	return nil
 }
 
 func (s *State) userState(name string) *UserState {

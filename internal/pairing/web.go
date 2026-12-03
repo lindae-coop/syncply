@@ -5,10 +5,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -18,8 +16,8 @@ import (
 	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
-// PasswordChecker comproba as credenciais dun usuario (SFTPGo). otp é o
-// segundo factor propio de SFTPGo, se o usuario o ten activado.
+// PasswordChecker comproba as credenciais dun usuario. otp é un segundo
+// factor (as contas de Syncply non o teñen: vai baleiro).
 type PasswordChecker interface {
 	CheckPassword(ctx context.Context, user, password, otp string) error
 }
@@ -31,11 +29,7 @@ type WebOptions struct {
 	// URL base coa que os clientes chegan a pairsrv (a do proxy); vai no
 	// texto de vinculación. Obrigatoria; https agás en desenvolvemento.
 	PublicURL string `json:"publicURL"`
-	// URL pública do WebClient de SFTPGo (p. ex.
-	// https://ficheiros.example.org/web/client), para a ligazón «Os meus
-	// ficheiros». Opcional; se falta, a variable SYNCPLY_FILES_URL; se
-	// tampouco está, non se mostra a ligazón.
-	FilesURL string `json:"filesURL,omitempty"`
+	// "filesURL" (ligazón ao WebClient de SFTPGo, ata v0.6.x) ignórase.
 }
 
 func (o *WebOptions) validate() error {
@@ -46,14 +40,6 @@ func (o *WebOptions) validate() error {
 		return fmt.Errorf("web.publicURL %q: %w", o.PublicURL, err)
 	}
 	o.PublicURL = strings.TrimRight(o.PublicURL, "/")
-	if o.FilesURL == "" {
-		o.FilesURL = os.Getenv("SYNCPLY_FILES_URL")
-	}
-	if o.FilesURL != "" {
-		if err := CheckPublicURL(o.FilesURL); err != nil {
-			return fmt.Errorf("web.filesURL %q: %w", o.FilesURL, err)
-		}
-	}
 	return nil
 }
 
@@ -80,21 +66,13 @@ const (
 var templatesFS embed.FS
 
 // Plantillas propias sobre o deseño común de webcore.
-var webTmpl = webcore.MustParseTemplates(templatesFS, template.FuncMap{
-	"sftpgoVersion": func() string { return SFTPGoVersion },
-}, "templates/*.html")
+var webTmpl = webcore.MustParseTemplates(templatesFS, nil, "templates/*.html")
 
 //go:embed static/copy.js
 var copyJS []byte
 
-// SFTPGoVersion é a versión de SFTPGo coa que se proba e desprega pairsrv
-// (imaxe de compose.yaml e deploy/compose.yaml; esquema que le
-// internal/sftpgo). O pé das webs ligará ao código fonte desta versión,
-// como pide o NOTICE de SFTPGo: cambiala ao cambiar de versión.
-const SFTPGoVersion = "v2.7.6"
-
 // Web é a páxina do servidor na que o usuario, identificado co seu usuario e
-// contrasinal de SFTPGo, ve o código de vinculación (cambia cada 30 s), o
+// contrasinal, ve o código de vinculación (cambia cada 30 s), o
 // texto de vinculación, os recursos que se lle ofrecen, os seus equipos e a
 // descarga do cliente.
 //
@@ -150,8 +128,8 @@ func (w *Web) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", w.handleRoot)
 	mux.HandleFunc("GET /vincular", w.handleVincular)
 	mux.HandleFunc("GET /equipos", w.handleEquipos)
-	// Ligazóns gardadas do WebClient de SFTPGo (o dominio da nube serve
-	// agora pairsrv).
+	// Ligazóns gardadas da web de ficheiros anterior (WebClient de SFTPGo,
+	// ata v0.5.x).
 	mux.HandleFunc("GET /web/", func(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/", http.StatusSeeOther)
 	})
@@ -184,8 +162,7 @@ type pageData struct {
 	LinkText  string // texto de vinculación para pegar no cliente
 	Flash     string
 	FlashOK   bool
-	FilesURL  string      // web de ficheiros (propia ou o WebClient de SFTPGo)
-	FilesWeb  bool        // a web de ficheiros é a propia
+	FilesWeb  bool        // hai web de ficheiros
 	Revoke    *DeviceInfo // equipo que se vai revogar (páxina de confirmación)
 	AdminLink bool        // hai panel de administración
 }
@@ -261,12 +238,11 @@ func (w *Web) handleEquipos(rw http.ResponseWriter, r *http.Request) {
 	}
 	flash, flashOK := w.users.TakeFlash(r)
 	w.render(rw, http.StatusOK, "equipos", &pageData{
-		Tab:      "equipos",
-		Flash:    flash,
-		FlashOK:  flashOK,
-		User:     user,
-		Account:  acc,
-		FilesURL: w.opts.FilesURL,
+		Tab:     "equipos",
+		Flash:   flash,
+		FlashOK: flashOK,
+		User:    user,
+		Account: acc,
 	})
 }
 
@@ -307,7 +283,7 @@ func (w *Web) handleLogin(rw http.ResponseWriter, r *http.Request) {
 // handleRevoke revoga un equipo do usuario da sesión. Sen confirm=1 mostra
 // a páxina de confirmación (sen recarga automática, a diferenza da
 // principal). Non pide código de vinculación: o usuario xa entrou co seu
-// contrasinal de SFTPGo.
+// contrasinal.
 func (w *Web) handleRevoke(rw http.ResponseWriter, r *http.Request) {
 	user := w.sessionUser(r)
 	if user == "" {
@@ -367,7 +343,7 @@ func (w *Web) render(rw http.ResponseWriter, code int, name string, d any) {
 	if p, ok := d.(*pageData); ok {
 		p.AdminLink = w.admin != nil
 		if w.files != nil && p.User != "" {
-			p.FilesURL, p.FilesWeb = "/ficheiros/", true
+			p.FilesWeb = true
 		}
 	}
 	webTmpl.Render(rw, code, name, d)

@@ -7,7 +7,7 @@
 #   vinculada e sincronizando.
 # Asina cunha clave de desenvolvemento (.dev/update-dev.key), que o cliente só
 # acepta con SYNCPLY_DEV=1 e SYNCPLY_UPDATE_PUBKEY.
-# Require `make up` (con SFTPGo preparado) e Windows instalado
+# Require `make fresh` (as contas de proba) e Windows instalado
 # (`make winvm-install`). Deixa en dist/ o instalador de Windows v0.0.2.
 set -eu
 cd "$(dirname "$0")/.."
@@ -25,7 +25,7 @@ shot() { podman exec "$name" python3 /winvm/winvm.py shot "/work/$1.png" && echo
 relsign() { podman-compose run --rm tools go run ./cmd/relsign "$@" 2>/dev/null; }
 cleanup() {
 	[ -n "${KEEP:-}" ] || podman rm -f -t 5 "$name" >/dev/null 2>&1 || true
-	rm -f dist/update.json dist/update.json.sig "$old" .dev/sftpgo/data/shared/comun/winactualizado-*.txt
+	rm -f dist/update.json dist/update.json.sig "$old" .dev/data/grupos/comun/winactualizado-*.txt
 }
 
 [ -f .winvm/base.ok ] || fail "Windows sen instalar (make winvm-install)"
@@ -52,8 +52,9 @@ ok "sesión de ana iniciada"
 echo "### Instalar v0.0.1, vincular como alice e aceptar /comun"
 blob=$(make -s blob U=alice)
 otp=
-vars() { printf '$Blob = "%s"; $Otp = "%s"; $Pub = "%s"\n' "$@"; }
-{ vars "$blob" "$otp" "$pub"; cat <<'EOF'; } | T=300 win || { shot fallo-instalar; fail "non se pode instalar e vincular"; }
+fid=$(make -s folderid L=comun)
+vars() { printf '$Blob = "%s"; $Otp = "%s"; $Pub = "%s"; $Fid = "%s"\n' "$@"; }
+{ vars "$blob" "$otp" "$pub" "$fid"; cat <<'EOF'; } | T=300 win || { shot fallo-instalar; fail "non se pode instalar e vincular"; }
 $ErrorActionPreference = 'Stop'
 foreach ($v in @(@('SYNCPLY_DEV', '1'), @('SYNCPLY_UPDATE_PUBKEY', $Pub))) {
 	[Environment]::SetEnvironmentVariable($v[0], $v[1], 'User'); Set-Item "env:$($v[0])" $v[1]
@@ -75,7 +76,7 @@ EOF
 paired=
 for attempt in 1 2 3; do
 	otp=$(make -s otp U=alice | cut -d' ' -f1)
-	if { vars "$blob" "$otp" "$pub"; cat <<'EOF'; } | T=120 win; then paired=1; break; fi
+	if { vars "$blob" "$otp" "$pub" "$fid"; cat <<'EOF'; } | T=120 win; then paired=1; break; fi
 $ErrorActionPreference = 'Stop'
 $exe = "$env:LOCALAPPDATA\Programs\syncply\syncply.exe"
 $j = "$env:TEMP\cookies.txt"
@@ -89,7 +90,7 @@ EOF
 	echo "  (intento $attempt de vincular fallou; código novo)"
 done
 [ -n "$paired" ] || { shot fallo-vincular; fail "non se pode vincular"; }
-{ vars "$blob" "" "$pub"; cat <<'EOF'; } | T=300 win || { shot fallo-aceptar; fail "non se pode aceptar /comun"; }
+{ vars "$blob" "" "$pub" "$fid"; cat <<'EOF'; } | T=300 win || { shot fallo-aceptar; fail "non se pode aceptar /comun"; }
 $ErrorActionPreference = 'Stop'
 $exe = "$env:LOCALAPPDATA\Programs\syncply\syncply.exe"
 $j = "$env:TEMP\cookies.txt"
@@ -97,10 +98,10 @@ $U = (& $exe open -print | Out-String).Trim(); $B = $U -replace '/login.*$', ''
 $H = @('-H', "Origin: $B", '-H', 'Sec-Fetch-Site: same-origin')
 curl.exe -sf -c $j -o NUL $U; if ($LASTEXITCODE) { throw "login $U" }
 $offer = $false
-for ($i = 0; $i -lt 90; $i++) { if ((curl.exe -s -b $j "$B/" | Out-String) -match 'sftpgo-folder-comun') { $offer = $true; break }; Start-Sleep 2 }
+for ($i = 0; $i -lt 90; $i++) { if ((curl.exe -s -b $j "$B/" | Out-String) -match "elixir=$Fid") { $offer = $true; break }; Start-Sleep 2 }
 if (-not $offer) { throw 'o servidor non ofreceu /comun en 3 min' }
 "  OK  vinculado; oferta de /comun en $(2*$i) s"
-$r = curl.exe -s -b $j -o NUL -w '%{redirect_url}' @H --data-urlencode "id=sftpgo-folder-comun" `
+$r = curl.exe -s -b $j -o NUL -w '%{redirect_url}' @H --data-urlencode "id=$Fid" `
 	--data-urlencode "path=$env:USERPROFILE\syncply\comun" "$B/accept"
 if (-not ("$r" -match '\?ok=')) { throw "ao aceptar: $r" }
 "  OK  v0.0.1 instalado, vinculado e sincronizando /comun"
@@ -141,7 +142,8 @@ EOF
 
 echo "### Segue sincronizando"
 f=winactualizado-$(date +%s).txt
-echo "despois da actualización" >.dev/sftpgo/data/shared/comun/$f
+mkdir -p .dev/data/grupos/comun
+echo "despois da actualización" >.dev/data/grupos/comun/$f
 printf '$F = "%s"\n%s\n' "$f" '
 $ErrorActionPreference = "Stop"
 for ($i = 0; $i -lt 60; $i++) { if (Test-Path "$env:USERPROFILE\syncply\comun\$F") { break }; Start-Sleep 2 }

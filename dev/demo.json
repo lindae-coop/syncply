@@ -1,0 +1,30 @@
+{
+  "_comentario": "SÓ PARA DESENVOLVEMENTO: contrasinais públicos. `stproto seed` crea estes grupos e usuarios no panel /admin/ de pairsrv (coma un administrador) e stproto usa os contrasinais para entrar na web e ver o código de vinculación.",
+  "groups": [
+    {
+      "name": "comun",
+      "description": "Recurso de alice e bob"
+    },
+    {
+      "name": "privado",
+      "description": "Só para alice"
+    }
+  ],
+  "users": [
+    {
+      "name": "alice",
+      "password": "alice-dev-NON-USAR-EN-PRODUCION",
+      "groups": [
+        "comun",
+        "privado"
+      ]
+    },
+    {
+      "name": "bob",
+      "password": "bob-dev-NON-USAR-EN-PRODUCION",
+      "groups": [
+        "comun"
+      ]
+    }
+  ]
+}

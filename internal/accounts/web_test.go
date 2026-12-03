@@ -157,10 +157,13 @@ func TestPanelAndWebOverAccounts(t *testing.T) {
 		"password2": {"contrasinal-bob"}, "group": {"equipo", "contas"}})
 	page := send(h, http.MethodGet, "/admin/", nil, admin).Body.String()
 	for _, want := range []string{"Usuarios (1)", "bob", "equipo", "contas", "/srv/datos/grupos/equipo",
-		`<svg viewBox="0 0 24 24"`, "</html>", "Código fonte de SFTPGo"} {
+		`<svg viewBox="0 0 24 24"`, "</html>"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("o panel non mostra %q", want)
 		}
+	}
+	if strings.Contains(page, "SFTPGo") {
+		t.Fatal("o panel aínda menciona SFTPGo")
 	}
 	reconcile()
 

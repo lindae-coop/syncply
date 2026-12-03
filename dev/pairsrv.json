@@ -18,13 +18,8 @@
     "crashReportingEnabled": false,
     "autoUpgradeIntervalH": 0
   },
-  "sftpgo": {
-    "db": "/sftpgo/sftpgo.db",
-    "apiURL": "http://sftpgo:8080"
-  },
   "web": {
     "publicURL": "http://pairsrv:8080",
-    "filesURL": "http://127.0.0.1:8091/web/client",
     "downloads": [
       {
         "label": "Linux (x86-64)",

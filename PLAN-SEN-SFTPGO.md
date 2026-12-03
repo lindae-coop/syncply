@@ -10,13 +10,15 @@ Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2
 
 **Feitos os pasos 1–7.** Publicadas a **v0.6.0** (sen SFTPGo) e a **v0.6.1** (corrixe un bucle de redireccións en carpetas con espazos ou acentos na web de ficheiros), e **aplicadas no servidor da cooperativa** (o usuario, 2026-12-03: «parece que todo vai ben»). O stack do hosting segue `stacks/syncply/ACTUALIZAR-v0.6.0.md` (repo `hosting-podman`).
 
-**Seguinte:** paso 8 ou os pendentes menores.
+**v0.7.0 preparada (2026-12-03, sen publicar):** quita a importación e todo o que quedaba de SFTPGo (decisión do usuario: o servidor da cooperativa xa está na v0.6.x e non hai máis instalacións). Ver «v0.7.0» no paso 7.
 
-**Pendentes menores apuntados nos pasos:** mostrar no panel o informe da importación (está en `settings`, clave `sftpgo_import`); restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
+**Seguinte:** publicar a v0.7.0 e aplicala no servidor (`stacks/syncply/ACTUALIZAR-v0.7.0.md` no hosting); despois, paso 8 ou os pendentes menores.
 
-**Despois:** paso 8 (previsualización, editor, miniaturas, ligazóns públicas), paso 9 (WebDAV, opcional) e a v0.7.0 que quita SFTPGo do todo (`internal/sftpgo` agás o importador se se segue soportando v0.5.x, `setup-sftpgo`, a API interna `-hook-listen`, o grupo `syncthing`, `pairing.SFTPGoVersion` e `pe.html`, o servizo `sftpgo` dos compose, as variables `SFTPGO_*` de `.env` con migración).
+**Pendentes menores apuntados nos pasos:** restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
 
-**Contorno de desenvolvemento:** `make demo`/`make fresh` preparan SFTPGo e arrancan pairsrv despois (cada demo é unha proba de actualización). Como borran `.dev`, antes de probar copiar o contorno con `podman unshare cp -a .dev <copia>` e restauralo despois. No `.dev` do usuario o contrasinal de alice cambiouse no panel (non é o de proba); bob si ten o de proba.
+**Despois:** paso 8 (previsualización, editor, miniaturas, ligazóns públicas) e paso 9 (WebDAV, opcional).
+
+**Contorno de desenvolvemento:** sen SFTPGo; `make demo`/`make fresh` crean as contas de `dev/demo.json` no panel (`stproto seed`). Como borran `.dev`, antes de probar copiar o contorno con `podman unshare cp -a .dev <copia>` e restauralo despois. No `.dev` do usuario o contrasinal de alice cambiouse no panel (non é o de proba); bob si ten o de proba.
 
 ## Arquitectura
 
@@ -211,7 +213,12 @@ Cada paso remata con algo verificable e mantén `make demo` funcionando.
 ### 7. Migración do despregamento (2 d) — **feito (2026-12-03)**
 - **v0.6.0:** compose con pairsrv servindo `nube.*`. SFTPGo segue no compose **parado e sen dominio** para poder volver atrás (a súa BD non se toca). Nas notas da versión: o que se cambie despois perderíase ao volver atrás.
 - Stack do hosting (`hosting-podman`): mesmos cambios (outro repositorio).
-- **v0.7.0:** retirar SFTPGo de compose, `setup-sftpgo`, o grupo `syncthing`, `pairing.SFTPGoVersion` e a atribución do pé. Isto último porque xa non se ofrece SFTPGo pola rede.
+- **v0.7.0 (feito 2026-12-03, sen publicar):** fóra o importador (`internal/sftpgo` enteiro, `accounts/import.go`, `JSONStore`/`ImportJSONState`, `HookHandler` e `-hook-listen`, `pairing.SFTPGoVersion` e `pe.html`, `web.filesURL`/`SYNCPLY_FILES_URL`, `stproto sftpgo-setup`). Queda a comprobación dos hashes bcrypt/argon2id (os importados só se reescriben ao entrar). Os IDs `sftpgo-*` de Syncthing consérvanse (cambialos obrigaría a vincular de novo).
+  - **Rutas:** os datos móntanse en `/srv/syncply/data` (antes `/srv/sftpgo/data`); migración 0004 da BD (rutas dos recursos; borra `settings.sftpgo_import`) e `accounts.MovedDataPath` para `admin.groupsDir` de `pairsrv.json`. pairsrv non arranca se hai recursos en `/srv/syncply/data` e non existe (compose sen actualizar) nin se atopa un `state.json` sen `syncply.db` (v0.5.x: hai que pasar pola v0.6.1). O Syncthing do servidor arranca un intre coas rutas vellas inexistentes (sen `.stfolder` non borra nada) ata que pairsrv as cambia.
+  - **`deploy/`:** sen o servizo `sftpgo` nin o volume `sftpgo-lib`; `-db` no canto de `-state`; `.env` con `NUBE_DOMAIN`, `ADMIN_USER`, `ADMIN_PASSWORD` e sen `PAIRSRV_HOOK_TOKEN`: `make up` migra con `migrar-env.sh`. Volver á v0.6.1: só restaurando `pairsrv-state` (rexeita o esquema v4).
+  - **Desenvolvemento:** sen SFTPGo; `stproto seed` crea no panel os grupos `comun` (alice e bob) e `privado` (alice) de `dev/demo.json`; a demo busca os IDs pola etiqueta; `make -s folderid L=comun` para os scripts (`podman-compose run` remata as liñas con `\r`).
+  - **Hosting:** `setup.sh` renomea `DOMAIN_SFTPGO` → `DOMAIN_NUBE` e `SFTPGO_ADMIN_PASSWORD` → `ADMIN_PASSWORD`, rexeita < v0.7.0; sen volume `sftpgo`; `ACTUALIZAR-v0.7.0.md`.
+  - **Verificado:** `make test`, `make demo`, `make installtest`, `make updatetest` e `make deploytest` (agora desde v0.6.1: contas creadas no panel, cliente v0.6.1 por HTTPS → `.env` migrado, rutas en BD e Syncthing, sincroniza nos dous sentidos sen perder ficheiros; e instalación nova); `setup.sh` do hosting nunha copia; `check-stack`. **Sen verificar:** `make wintest`/`winupdatetest` (só cambian o ID e a ruta do recurso de proba).
 - **Verificar:** `make` cunha instalación v0.5.x real (volumes de SFTPGo e pairsrv) → v0.6.0: os clientes seguen vinculados e sincronizando sen tocar nada, e os usuarios entran co contrasinal de sempre.
 - **Feito (2026-12-02):**
   - `deploy/compose.yaml`: SFTPGo no perfil `sftpgo` (non arranca, sen portos nin `depends_on`). `make up` párao antes de arrancar e bórrao despois: con podman-compose os contedores da v0.5.x dependen del (`--requires`) e non se pode borrar ata que `up` os recrea; e parado non abonda (podman trata `unless-stopped` coma `always` e arrancaríao ao reiniciar o equipo). `make setup-sftpgo` só avisa.

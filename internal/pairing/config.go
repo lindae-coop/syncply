@@ -26,9 +26,9 @@ func (o *Options) validate() error {
 	return nil
 }
 
-// Directory é a fonte de usuarios e recursos (SFTPGo). Consúltase en cada
-// emparellamento, revogación e reconciliación, así que os cambios feitos en
-// SFTPGo aplícanse sen reiniciar o servizo.
+// Directory é a fonte de usuarios e recursos (internal/accounts). Consúltase
+// en cada emparellamento, revogación e reconciliación, así que os cambios nas
+// contas aplícanse sen reiniciar o servizo.
 type Directory interface {
 	Snapshot(ctx context.Context) (*Snapshot, error)
 }

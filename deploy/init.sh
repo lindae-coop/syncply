@@ -8,10 +8,6 @@
 # do Syncthing do servidor (porto 22000); o segundo, o da nube. Os dous serven
 # a mesma web e teñen que apuntar a este equipo antes de arrancar (Caddy pide
 # os certificados ao arrancar).
-#
-# Sen sección "sftpgo" en pairsrv.json: unha instalación nova non importa
-# nada. As que veñen de v0.5.x conservan o seu pairsrv.json (con "sftpgo"),
-# e pairsrv importa as contas de SFTPGo unha vez.
 set -eu
 cd "$(dirname "$0")"
 
@@ -19,7 +15,7 @@ if [ $# -ne 2 ]; then
 	echo "uso: $0 DOMINIO_SYNCPLY DOMINIO_NUBE" >&2
 	exit 2
 fi
-syncply=$1 sftp=$2
+syncply=$1 nube=$2
 
 rnd() { head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }
 
@@ -39,11 +35,10 @@ else
 	cat > .env <<ENV
 # Xerado por init.sh. Non o subas ao repositorio.
 SYNCPLY_DOMAIN=$syncply
-SFTPGO_DOMAIN=$sftp
-SFTPGO_ADMIN_USER=admin
-SFTPGO_ADMIN_PASSWORD=$(rnd)
+NUBE_DOMAIN=$nube
+ADMIN_USER=admin
+ADMIN_PASSWORD=$(rnd)
 ST_APIKEY=$(rnd)
-PAIRSRV_HOOK_TOKEN=$(rnd)
 RELAY_TOKEN=$relay_token
 ENV
 	umask 022

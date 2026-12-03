@@ -23,7 +23,7 @@ const linkPrefix = "syncply1:"
 type LinkData struct {
 	V    int    `json:"v"`
 	URL  string `json:"url"`  // URL base de pairsrv
-	User string `json:"user"` // usuario de SFTPGo
+	User string `json:"user"` // usuario da conta
 	// Device ID de Syncthing do servidor: o cliente rexeita o emparellamento
 	// se pairsrv responde con outro.
 	Server string `json:"server"`

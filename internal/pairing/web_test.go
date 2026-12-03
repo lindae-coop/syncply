@@ -248,49 +248,6 @@ func TestWebRevokeDevice(t *testing.T) {
 	}
 }
 
-func TestWebFilesLink(t *testing.T) {
-	e := newEnv(t)
-	t.Setenv("SYNCPLY_DEV", "")
-	t.Setenv("SYNCPLY_FILES_URL", "")
-	if _, err := NewWeb(e.svc, fakeAuth{}, WebOptions{PublicURL: "https://a.example", FilesURL: "http://b.example/web/client"}); err == nil {
-		t.Error("filesURL http aceptada fóra de desenvolvemento")
-	}
-	// Sen opción, úsase SYNCPLY_FILES_URL (instalacións anteriores).
-	t.Setenv("SYNCPLY_FILES_URL", "https://ficheiros.example/web/client")
-	w, err := NewWeb(e.svc, fakeAuth{"alice": "segredo"}, WebOptions{PublicURL: "https://a.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := w.Handler()
-	c := login(t, h, "alice", "segredo", nil).Result().Cookies()
-	if b := getAt(h, "/equipos", c).Body.String(); !strings.Contains(b, `href="https://ficheiros.example/web/client"`) {
-		t.Errorf("sen ligazón aos ficheiros:\n%s", b)
-	}
-	// Sen ningunha das dúas, non hai ligazón.
-	t.Setenv("SYNCPLY_FILES_URL", "")
-	w, _ = NewWeb(e.svc, fakeAuth{"alice": "segredo"}, WebOptions{PublicURL: "https://a.example"})
-	h = w.Handler()
-	c = login(t, h, "alice", "segredo", nil).Result().Cookies()
-	if strings.Contains(getAt(h, "/equipos", c).Body.String(), "os meus ficheiros na nube") {
-		t.Error("ligazón sen filesURL")
-	}
-}
-
-// O NOTICE de SFTPGo pide atribución e unha ligazón ao código fonte da
-// versión usada en toda interface que o configure (web de usuarios e panel).
-func TestWebSFTPGoAttribution(t *testing.T) {
-	_, h := newWebEnv(t)
-	body := get(h, nil).Body.String() // páxina de entrada
-	for _, want := range []string{
-		"https://github.com/drakkan/sftpgo/tree/" + SFTPGoVersion,
-		"non é parte do proxecto SFTPGo",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("o pé non contén %q", want)
-		}
-	}
-}
-
 // As ligazóns gardadas do WebClient de SFTPGo levan á entrada.
 func TestWebOldSFTPGoLinks(t *testing.T) {
 	_, h := newWebEnv(t)

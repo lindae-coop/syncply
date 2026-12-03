@@ -5,7 +5,7 @@
 #   descargar de pairsrv → instalar → vincular como alice desde a web local →
 #   aceptar /comun e sincronizar nos dous sentidos → reiniciar Windows →
 #   revogar o equipo → desinstalar.
-# Require `make up` (con SFTPGo preparado: make demo ou make fresh),
+# Require `make fresh` (ou `make demo`: as contas de proba),
 # `make dist-windows` e Windows instalado (`make winvm-install`). Cada proba
 # parte dunha copia nova do Windows recén instalado.
 set -eu
@@ -66,7 +66,7 @@ if (-not ($p -match 'syncthing')) { throw "sen procesos: $p" }
 EOF
 
 # Un ficheiro novo no servidor (make fresh deixa /comun baleiro).
-d=.dev/sftpgo/data/shared/comun
+d=.dev/data/grupos/comun
 mkdir -p "$d"
 rm -f "$d"/desde-servidor-*.txt "$d"/desde-windows-*.txt
 echo "Ola desde o servidor $(date -Is)" >"$d/desde-servidor-$$.txt"
@@ -77,8 +77,9 @@ blob=$(make -s blob U=alice)
 case "$blob" in syncply1:*) ;; *) fail "sen texto de vinculación: $blob" ;; esac
 otp=$(make -s otp U=alice | cut -d' ' -f1)
 # Valores ao principio do script; o resto vai literal (sen expandir $).
-vars() { printf '$Blob = "%s"; $Otp = "%s"; $WF = "%s"\n' "$@"; }
-{ vars "$blob" "$otp" "$wf"; cat <<'EOF'; } | T=200 win || { shot fallo-vincular; fail "non se pode vincular"; }
+fid=$(make -s folderid L=comun)
+vars() { printf '$Blob = "%s"; $Otp = "%s"; $WF = "%s"; $Fid = "%s"\n' "$@"; }
+{ vars "$blob" "$otp" "$wf" "$fid"; cat <<'EOF'; } | T=200 win || { shot fallo-vincular; fail "non se pode vincular"; }
 $ErrorActionPreference = 'Stop'
 $exe = "$env:LOCALAPPDATA\Programs\syncply\syncply.exe"
 $j = "$env:TEMP\cookies.txt"
@@ -92,9 +93,9 @@ $r = curl.exe -s -b $j -o NUL -w '%{redirect_url}' @H --data-urlencode "linktext
 	--data-urlencode "otp=$Otp" --data-urlencode "device=portatil-ana-windows" "$B/pair"
 if ($r -notmatch 'ok=') { throw "ao vincular: $r" }
 "  OK  vinculado"
-for ($i = 0; $i -lt 30; $i++) { if ((curl.exe -s -b $j "$B/" | Out-String) -match 'sftpgo-folder-comun') { break }; Start-Sleep 2 }
+for ($i = 0; $i -lt 30; $i++) { if ((curl.exe -s -b $j "$B/" | Out-String) -match "elixir=$Fid") { break }; Start-Sleep 2 }
 $dst = "$env:USERPROFILE\syncply\comun"
-$r = curl.exe -s -b $j -o NUL -w '%{redirect_url}' @H --data-urlencode "id=sftpgo-folder-comun" `
+$r = curl.exe -s -b $j -o NUL -w '%{redirect_url}' @H --data-urlencode "id=$Fid" `
 	--data-urlencode "path=$dst" "$B/accept"
 if ($r -notmatch 'ok=') { throw "ao aceptar: $r" }
 "  OK  /comun aceptado en $dst"
@@ -105,7 +106,7 @@ if ($n -eq 0) { throw 'non chegou ningún ficheiro' }
 Set-Content -Encoding UTF8 "$dst\$WF" "Ola desde Windows $(Get-Date -Format o)"
 EOF
 
-echo "### Ficheiro escrito en Windows → disco de SFTPGo"
+echo "### Ficheiro escrito en Windows → disco do servidor"
 f=$(find "$d" -name "$wf" | head -1)
 i=0
 while [ -z "$f" ]; do
