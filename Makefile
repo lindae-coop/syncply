@@ -34,7 +34,7 @@ help:
 	@echo "make dist-windows - instalador de Windows (dist/syncply-windows-amd64.exe, autoinstalable)"
 	@echo "make installtest - proba o paquete nun Debian con systemd (require make fresh e make dist)"
 	@echo "make updatetest  - proba a actualización automática do cliente de Linux (v0.0.1 → v0.0.2) nun Debian"
-	@echo "make deploytest  - proba deploy/ en local (HTTPS, *.internal) e a actualización do servidor desde v0.6.1"
+	@echo "make deploytest  - proba deploy/ en local (HTTPS, *.internal) e a actualización do servidor desde v0.7.0"
 	@echo "make update-key  - xera a clave do proxecto para asinar as actualizacións (.keys/, unha vez)"
 	@echo "make winvm-install WIN_ISO=... - instala Windows 11 (desatendido) na VM de probas (.winvm)"
 	@echo "make wintest  - proba o instalador de Windows na VM (require make fresh e make dist-windows)"

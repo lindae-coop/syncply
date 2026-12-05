@@ -12,9 +12,9 @@ Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2
 
 **v0.7.0 publicada e aplicada no servidor da cooperativa (2026-12-03):** quita a importación e todo o que quedaba de SFTPGo (decisión do usuario: o servidor da cooperativa xa está na v0.6.x e non hai máis instalacións). Ver «v0.7.0» no paso 7.
 
-**Paso 8 feito (2026-12-05), sen publicar:** previsualización, editor, miniaturas e ligazóns públicas (ver o paso 8). Antes de publicar: `/security-review`, `make deploytest` e notas da versión (migración 0005, opcións `files.thumbCacheMB`/`noThumbnails`, dependencia `golang.org/x/image`).
+**Paso 8 feito e publicado na v0.8.0 (2026-12-05), sen aplicar aínda no servidor da cooperativa:** previsualización, editor, miniaturas e ligazóns públicas (ver o paso 8). `/security-review` sen achados; `make deploytest` (agora desde v0.7.0, con ligazón pública) correcto.
 
-**Seguinte:** limpeza no servidor desde o 2026-12-10 (`podman volume rm syncply_sftpgo`, `rm -r ~/syncply-antes-v0.7.0`), publicar o paso 8 e os pendentes menores.
+**Seguinte:** limpeza no servidor desde o 2026-12-10 (`podman volume rm syncply_sftpgo`, `rm -r ~/syncply-antes-v0.7.0`), aplicar a v0.8.0 no servidor (stack do hosting: `SYNCPLY_VERSION=v0.8.0`) e os pendentes menores.
 
 **Pendentes menores apuntados nos pasos:** restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
 

@@ -1,16 +1,16 @@
 #!/bin/sh
-# Proba a pila de produción (deploy/) en local e a actualización desde v0.6.1:
+# Proba a pila de produción (deploy/) en local e a actualización desde v0.7.0:
 #
-#  1. Servidor v0.6.1: deploy/ da etiqueta v0.6.1 coa imaxe publicada
-#     (ghcr.io/lindae-coop/syncply-pairsrv:v0.6.1), init.sh desa versión,
-#     contas de proba creadas no panel (dev/demo.json) e un cliente v0.6.1
+#  1. Servidor v0.7.0: deploy/ da etiqueta v0.7.0 coa imaxe publicada
+#     (ghcr.io/lindae-coop/syncply-pairsrv:v0.7.0), init.sh desa versión,
+#     contas de proba creadas no panel (dev/demo.json) e un cliente v0.7.0
 #     (o paquete desa imaxe) nun Debian con systemd, vinculado por HTTPS e
 #     sincronizando o recurso comun.
 #  2. Actualización como nas notas da versión: o deploy/ actual sobre o
-#     mesmo directorio (.env e pairsrv.json son os de v0.6.1) e `make up`.
-#     Comproba: .env migrado, rutas dos recursos en /srv/syncply/data, HTTPS
-#     nos dous dominios, contrasinais, web de ficheiros, panel e o cliente
-#     v0.6.1 sincronizando sen tocar nada.
+#     mesmo directorio (.env e pairsrv.json son os de v0.7.0) e `make up`.
+#     Comproba: .env sen cambios, HTTPS nos dous dominios, contrasinais, web
+#     de ficheiros, ligazóns públicas (migración 0005), panel e o cliente
+#     v0.7.0 sincronizando sen tocar nada.
 #  3. Instalación nova co deploy/ actual: administrador de .env.
 #
 # Dominios *.internal con certificados da CA interna de Caddy (o cliente
@@ -23,7 +23,7 @@ set -eu
 cd "$(dirname "$0")/.."
 repo=$PWD
 work=$repo/.deploytest
-old=v0.6.1
+old=v0.7.0
 oldimg=ghcr.io/lindae-coop/syncply-pairsrv:$old
 proj=syncply-deploytest
 novo=syncply-deploytest-novo
@@ -61,8 +61,6 @@ cleanup() {
 	for d in srv novo; do
 		[ -f "$work/$d/test.yaml" ] && compose "$work/$d" down -v -t 2 >/dev/null 2>&1 || true
 	done
-	# Volumes que xa non están no compose actual (sftpgo-lib de v0.6.1).
-	podman volume rm "${proj}_sftpgo-lib" >/dev/null 2>&1 || true
 	podman unshare rm -rf "$work" 2>/dev/null || rm -rf "$work"
 }
 
@@ -160,28 +158,27 @@ case "$r" in *ok=*) ;; *) echo "ERRO ao aceptar comun: $r"; exit 1 ;; esac' || f
 ok "vinculado por HTTPS (https://syncply.internal) e comun aceptado"
 
 st="${proj}_syncthing_1"
-podman exec -u 1000 "$st" sh -c 'mkdir -p /srv/sftpgo/data/grupos/comun && echo antes >/srv/sftpgo/data/grupos/comun/antes.txt'
+podman exec -u 1000 "$st" sh -c 'mkdir -p /srv/syncply/data/grupos/comun && echo antes >/srv/syncply/data/grupos/comun/antes.txt'
 wait_for 90 as_ana test -f syncply/comun/antes.txt || fail "antes.txt non chegou ao cliente"
 as_ana sh -c 'echo cliente >syncply/comun/cliente-antes.txt'
-wait_for 90 podman exec "$st" test -f /srv/sftpgo/data/grupos/comun/cliente-antes.txt || fail "o ficheiro do cliente non chegou ao servidor"
-ok "sincroniza nos dous sentidos (/srv/sftpgo/data en $old)"
+wait_for 90 podman exec "$st" test -f /srv/syncply/data/grupos/comun/cliente-antes.txt || fail "o ficheiro do cliente non chegou ao servidor"
+ok "sincroniza nos dous sentidos"
 
 echo "### 2. Actualizar ao deploy/ actual (make up)"
 echo "  (compilando a imaxe de pairsrv cos clientes: uns minutos)"
+cp "$work/srv/.env" "$work/env-old"
 for f in compose.yaml Caddyfile Makefile init.sh migrar-env.sh Containerfile.pairsrv README.md; do cp "deploy/$f" "$work/srv/$f"; done
 prepare "$work/srv" "$proj" syncply.internal nube.internal
 make -s -C "$work/srv" up COMPOSE="podman-compose -f compose.yaml -f test.yaml" >"$work/up.log" 2>&1 ||
 	{ tail -30 "$work/up.log"; fail "make up"; }
-grep -q '^NUBE_DOMAIN=nube.internal$' "$work/srv/.env" && grep -q '^ADMIN_USER=admin$' "$work/srv/.env" &&
-	grep -q '^ADMIN_PASSWORD=.' "$work/srv/.env" && ! grep -q '^SFTPGO_\|^PAIRSRV_HOOK_TOKEN=' "$work/srv/.env" ||
-	{ cat "$work/srv/.env" | cut -d= -f1; fail ".env sen migrar"; }
-grep -q '^\.env migrado:' "$work/up.log" || fail "make up non di que migrou .env"
-ok ".env migrado (NUBE_DOMAIN, ADMIN_USER, ADMIN_PASSWORD; sen PAIRSRV_HOOK_TOKEN)"
+cmp -s "$work/srv/.env" "$work/env-old" || fail "make up cambiou .env"
+grep -q 'migrado' "$work/up.log" && fail "make up migrou .env"
+ok ".env sen cambios"
 wait_for 120 sh -c "podman logs ${proj}_pairsrv_1 2>&1 | grep -q 'pairsrv escoitando'" || fail "pairsrv novo non arranca"
 podman exec "$st" sh -c 'grep -q "path=\"/srv/syncply/data/grupos/comun\"" /var/syncthing/config/config.xml' ||
 	{ podman exec "$st" grep 'path=' /var/syncthing/config/config.xml; fail "o Syncthing do servidor non usa /srv/syncply/data"; }
 podman exec "$st" grep -q '/srv/sftpgo/' /var/syncthing/config/config.xml && fail "quedan rutas /srv/sftpgo/ no Syncthing do servidor"
-ok "recursos en /srv/syncply/data (BD e Syncthing do servidor)"
+ok "recursos en /srv/syncply/data (Syncthing do servidor)"
 
 adminpw=$(adminpw "$work/srv")
 as_ana env PW="$adminpw" bash -c '
@@ -207,7 +204,13 @@ r=$(curl -s -b /tmp/n -o /dev/null -w "%{http_code}" "${H[@]}" -F ficheiro=@/tmp
 [ "$r" = 303 ] || { echo "ERRO ao subir pola web: HTTP $r"; exit 1; }
 for i in $(seq 1 30); do [ -f ~/syncply/comun/web.txt ] && break; sleep 1; done
 [ -f ~/syncply/comun/web.txt ] || { echo "ERRO: o ficheiro subido pola web non chegou ao cliente"; exit 1; }
-echo "  OK  subido pola web e recibido no cliente v0.6.1 (${i} s)"
+echo "  OK  subido pola web e recibido no cliente v0.7.0 (${i} s)"
+# Ligazón pública (migración 0005): créaa alice e descárgase sen sesión.
+L=$(curl -s -b /tmp/n "${H[@]}" --data-urlencode dias=7 "$O${D}web.txt?accion=compartir" | grep -o "https://nube.internal/p/[A-Za-z0-9_-]*" | head -1)
+[ -n "$L" ] || { echo "ERRO: non se creou a ligazón pública"; exit 1; }
+[ "$(curl -s "$L?descargar=1")" = "subido pola web" ] || { echo "ERRO: a ligazón pública non descarga o ficheiro"; exit 1; }
+curl -s -b /tmp/n "$O/ficheiros/ligazons" | grep -q "web.txt" || { echo "ERRO: a ligazón non aparece en As miñas ligazóns"; exit 1; }
+echo "  OK  ligazón pública creada por alice e descargada sen sesión"
 r=$(curl -s -o /dev/null -w "%{http_code}" -H "Origin: https://syncply.internal" \
 	--data-urlencode user=bob --data-urlencode password=bob-dev-NON-USAR-EN-PRODUCION https://syncply.internal/login)
 [ "$r" = 303 ] || { echo "ERRO: bob non entra ($r)"; exit 1; }
@@ -220,7 +223,7 @@ echo cliente >~/syncply/comun/cliente-despois.txt
 U=$(~/.local/share/syncply/bin/syncply open -print); B=${U%%/login*}
 curl -sf -c /tmp/j -o /dev/null "$U"
 curl -s -b /tmp/j "$B/devices" | grep -q "portátil-de-ana" || { echo "ERRO: o cliente non ve os seus equipos"; exit 1; }
-echo "  OK  o cliente v0.6.1 ve «Os meus equipos» (API de pairsrv compatible)"' || fail "despois de actualizar"
+echo "  OK  o cliente v0.7.0 ve «Os meus equipos» (API de pairsrv compatible)"' || fail "despois de actualizar"
 wait_for 90 podman exec "$st" test -f /srv/syncply/data/grupos/comun/cliente-despois.txt || fail "o ficheiro do cliente non chegou ao servidor"
 podman exec -u 1000 "$st" sh -c 'echo despois >/srv/syncply/data/grupos/comun/servidor-despois.txt'
 wait_for 90 as_ana test -f syncply/comun/servidor-despois.txt || fail "o ficheiro do servidor non chegou ao cliente"

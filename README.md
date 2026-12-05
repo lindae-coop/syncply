@@ -87,7 +87,7 @@ make blob U=alice # texto de vinculación dun usuario de proba
 make dist         # paquete de Linux co instalador
 make dist-windows # instalador de Windows (syncply.exe autoinstalable)
 make installtest  # proba o paquete nun Debian con systemd
-make deploytest   # proba deploy/ (HTTPS) e a actualización do servidor desde v0.6.1
+make deploytest   # proba deploy/ (HTTPS) e a actualización do servidor desde v0.7.0
 make winvm-install WIN_ISO=... # instala Windows 11 na VM de probas (unha vez)
 make wintest      # proba o instalador de Windows na VM
 make status   # estado de dispositivos, carpetas e conexións
