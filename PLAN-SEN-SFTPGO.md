@@ -12,11 +12,13 @@ Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2
 
 **v0.7.0 publicada e aplicada no servidor da cooperativa (2026-12-03):** quita a importación e todo o que quedaba de SFTPGo (decisión do usuario: o servidor da cooperativa xa está na v0.6.x e non hai máis instalacións). Ver «v0.7.0» no paso 7.
 
-**Seguinte:** limpeza no servidor desde o 2026-12-10 (`podman volume rm syncply_sftpgo`, `rm -r ~/syncply-antes-v0.7.0`) e paso 8 ou os pendentes menores.
+**Paso 8 feito (2026-12-05), sen publicar:** previsualización, editor, miniaturas e ligazóns públicas (ver o paso 8). Antes de publicar: `/security-review`, `make deploytest` e notas da versión (migración 0005, opcións `files.thumbCacheMB`/`noThumbnails`, dependencia `golang.org/x/image`).
+
+**Seguinte:** limpeza no servidor desde o 2026-12-10 (`podman volume rm syncply_sftpgo`, `rm -r ~/syncply-antes-v0.7.0`), publicar o paso 8 e os pendentes menores.
 
 **Pendentes menores apuntados nos pasos:** restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).
 
-**Despois:** paso 8 (previsualización, editor, miniaturas, ligazóns públicas) e paso 9 (WebDAV, opcional).
+**Despois:** paso 9 (WebDAV, opcional).
 
 **Contorno de desenvolvemento:** sen SFTPGo; `make demo`/`make fresh` crean as contas de `dev/demo.json` no panel (`stproto seed`). Como borran `.dev`, antes de probar copiar o contorno con `podman unshare cp -a .dev <copia>` e restauralo despois. No `.dev` do usuario o contrasinal de alice cambiouse no panel (non é o de proba); bob si ten o de proba.
 
@@ -229,8 +231,16 @@ Cada paso remata con algo verificable e mantén `make demo` funcionando.
   - Stack do hosting (`hosting-podman`): sen `sftpgo` nin `setup` (podman-compose 1.3 bórraos co `--remove-orphans` do `down` previo á recreación), pairsrv cos datos e os dous dominios, `setup.sh` rexeita versións < v0.6.0; instrucións en `stacks/syncply/ACTUALIZAR-v0.6.0.md`.
   - Publicadas v0.6.0 e v0.6.1 (imaxes públicas en ghcr sen tocar nada) e aplicadas no servidor real (2026-12-03).
 
-### 8. Funcionalidades avaliadas (8,5–12,5 d, en calquera orde)
+### 8. Funcionalidades avaliadas (8,5–12,5 d, en calquera orde) — **feito (2026-12-05), sen publicar**
 Previsualización → editor → miniaturas → ligazóns públicas. Cada unha cos seus «Verificar» en Chromium/Puppeteer, coma a web do cliente.
+- **Feito:**
+  - **Páxina de cada ficheiro** (`?ver=1`; o nome na listaxe leva a ela, a descarga é unha icona á parte; a URL sen parámetros segue sendo a descarga). Rexistro de tipos en `internal/files/view` (extensión → `Kind`, MIME inline, editable).
+  - **Previsualización:** imaxe, son, vídeo, PDF (nun `<iframe>` + «abrir nunha lapela») e texto (`<pre>` no servidor, ≤ 1 MiB, UTF-8 sen controis). Contido en `?bruto=1` só para os tipos da lista, con `CSP: sandbox` (o PDF sen sandbox, que o visor de Chromium non o admite, pero con `frame-ancestors 'self'`); HTML, SVG e XML vense escapados no `<pre>` e nunca inline.
+  - **Editor** (`?editar=1`, `accion=gardar`): `<textarea>` sen JS, hash SHA-256 da versión cargada; se cambiou, non sobrescribe (409) e ofrece «Gardar como copia» (`nome (copia web AAAA-MM-DD HHMM).ext`). `files.Replace`: temporal + ligazón dura da versión anterior á papeleira + `rename` (o nome nunca desaparece). `view.Restyle` restaura CRLF/LF, BOM e salto final. «Novo ficheiro de texto» na carpeta (`accion=texto`, sen extensión → `.txt`).
+  - **Miniaturas** (`internal/thumbs`, `golang.org/x/image`): JPEG (orientación EXIF propia), PNG, GIF, WebP, BMP; 256 px, rexeita > 50 Mpx con `DecodeConfig`, 2 á vez, unha xeración por clave, caché en `<dir da BD>/miniaturas` (en `deploy/`, o volume `pairsrv-state`) con purga LRU por tamaño (`files.thumbCacheMB`, 256; `files.noThumbnails`). As imaxes danadas gárdanse como marca baleira e sérvese un GIF transparente (vese a icona). Vista en grade `?vista=grade`/`lista`, lembrada nunha cookie.
+  - **Ligazóns públicas** (migración **0005** `shares`, `internal/shares`, web en `internal/webfiles/shares.go`): «Compartir» na páxina de ficheiro e carpeta (días, contrasinal e máximo de descargas opcionais); o enderezo só se mostra ao crear. `/p/<token>`: ficheiro (descarga e previsualización se non hai máximo de descargas) ou carpeta (listaxe, descarga de cada ficheiro, zip con límite e un á vez por ligazón). Cada acceso comproba caducidade, revogación, descargas e que quen a creou siga activo con escritura no recurso. Límites por IP (último de `X-Forwarded-For`) e por ligazón; `X-Robots-Tag: noindex`. `/ficheiros/ligazons` (as do usuario, revogar) e `/admin/ligazons` (todas, revogar, caducidade máxima e tamaño do zip en `settings.shares`). Purga diaria das caducadas/revogadas hai > 30 días. `admin_head` pasou a `webcore`; `pairing.Web.AdminPage` engade seccións ao panel.
+  - **Verificado:** `make test` (probas novas en `files`, `view`, `thumbs`, `shares`, `webfiles`: CSP, só lectura, ligazóns cara a fóra, conflitos, `..` nas ligazóns, contrasinais, bloqueos, panel); en Chromium (Puppeteer) sobre o `.dev` existente (migración 0005 aplicada a unha BD con datos): previsualizacións (PDF no marco, son con duración), editor que garda con CRLF, grade (claro, escuro, móbil), fluxo completo de ligazóns (crear, anónimo, contrasinal, descarga, revogar desde o panel → 404).
+  - **Sen verificar:** vídeo real no navegador (non había ficheiro de proba); que o ficheiro editado chegue a un cliente (no contorno usado ningún cliente sincroniza `comun`; o cambio é un `rename` + escaneo coma as subidas); `/security-review` das ligazóns (o plan pídeo antes de publicar); detrás de Caddy (`X-Forwarded-For`, esquema `https` da ligazón).
 
 ### 9. (Opcional) WebDAV (1–2 d)
 Só se alguén o pide: montar unidades sen o cliente.

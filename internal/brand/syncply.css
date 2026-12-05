@@ -116,7 +116,7 @@ section.solta { background: none; border: 0; box-shadow: none; padding: 0; }
 
 /* Formularios */
 label { display: block; font-size: .95em; font-weight: 700; margin: .8rem 0 .3rem; }
-input[type=text], input[type=password], textarea {
+input[type=text], input[type=password], input[type=number], textarea {
   width: 100%; padding: .6rem .8rem; border: var(--borde-fino); border-radius: 12px;
   background: var(--campo); color: var(--texto); font: inherit;
 }
@@ -292,4 +292,27 @@ nav.ruta .sep { color: var(--apagado); }
 .entrada .name svg { width: 1.2rem; height: 1.2rem; flex: none; fill: none; stroke: currentColor;
   stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 input[type=file] { font: inherit; margin: .3rem 0; width: 100%; }
-details.accion[open] { min-width: 0; } /* que un contido ancho non o saque da tarxeta */
+details.accion[open] { min-width: 0; }
+/* Páxina dun ficheiro e editor. */
+.vista img, .vista video { display: block; max-width: 100%; max-height: 80vh; margin: .6rem auto 0;
+  border: var(--borde-fino); border-radius: 12px; background: var(--campo); }
+.vista a:hover { background: none; }
+.vista audio { width: 100%; margin-top: .6rem; }
+.vista iframe { display: block; width: 100%; height: 80vh; margin-top: .6rem; border: var(--borde-fino); border-radius: 12px; }
+pre.texto, form.editor textarea { font-family: var(--mono); font-size: .9rem; line-height: 1.45; tab-size: 4; }
+pre.texto { margin: .6rem 0 0; padding: .8rem 1rem; max-height: 80vh; overflow: auto; white-space: pre-wrap;
+  word-break: break-word; border: var(--borde-fino); border-radius: 12px; background: var(--campo); }
+form.editor textarea { display: block; min-height: 65vh; resize: vertical; white-space: pre; overflow: auto; }
+/* Vista en grade: miniaturas (sobre a icona, que queda se non hai). */
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1rem; margin-top: .4rem; }
+a.tesela { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: .5rem; text-decoration: none;
+  border-radius: 12px; font-weight: 700; color: var(--tinta); min-width: 0; }
+a.tesela .miniatura { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1;
+  border: var(--borde-fino); border-radius: 12px; background: var(--campo); overflow: hidden; }
+a.tesela .miniatura svg { width: 40%; height: 40%; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+a.tesela .miniatura img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+a.tesela .nome { width: 100%; text-align: center; font-size: .92em; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+input[type=number] { max-width: 12rem; }
+form.editor .accions-final { margin-top: 1rem; align-items: center; } /* que un contido ancho non o saque da tarxeta */

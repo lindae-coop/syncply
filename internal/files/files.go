@@ -472,9 +472,7 @@ func (s *Service) Trash(res Resource, p string) (string, error) {
 	} else if !fi.Mode().IsRegular() && !fi.IsDir() {
 		return "", ErrNotFound
 	}
-	// Un directorio por borrado (data + aleatorio): conserva a ruta orixinal.
-	batch := path.Join(TrashDir, s.now().UTC().Format("20060102-150405")+"-"+randHex(3))
-	dst := path.Join(batch, p)
+	dst := s.trashPath(p)
 	if err := r.MkdirAll(path.Dir(dst), 0o755); err != nil {
 		return "", err
 	}
@@ -483,6 +481,12 @@ func (s *Service) Trash(res Resource, p string) (string, error) {
 	}
 	s.Notify(res, path.Dir(p))
 	return dst, nil
+}
+
+// trashPath é onde vai p na papeleira: un directorio por borrado (data +
+// aleatorio) que conserva a ruta orixinal.
+func (s *Service) trashPath(p string) string {
+	return path.Join(TrashDir, s.now().UTC().Format("20060102-150405")+"-"+randHex(3), p)
 }
 
 // PurgeTrash borra da papeleira do recurso os borrados de hai máis de maxAge.
@@ -597,4 +601,47 @@ func (s *Service) Zip(ctx context.Context, res Resource, dir, top string, w io.W
 		return err
 	}
 	return zw.Close()
+}
+
+// DirSize suma o tamaño dos ficheiros da carpeta dir (sen os internos de
+// Syncthing). Para en canto pasa de limit (e devolve o que leva).
+func (s *Service) DirSize(res Resource, dir string, limit int64) (int64, error) {
+	dir, err := CleanPath(dir)
+	if err != nil {
+		return 0, err
+	}
+	r, err := open(res)
+	if err != nil {
+		return 0, err
+	}
+	defer r.Close()
+	if err := dirOf(r, dir); err != nil {
+		return 0, err
+	}
+	var total int64
+	errStop := errors.New("límite")
+	err = fs.WalkDir(r.FS(), rootName(dir), func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if Hidden(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				total += info.Size()
+			}
+			if total > limit {
+				return errStop
+			}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errStop) {
+		return total, err
+	}
+	return total, nil
 }

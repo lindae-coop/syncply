@@ -55,6 +55,13 @@ func HashPassword(password string) (string, error) {
 		argonMemory, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
+// VerifyPassword comproba password contra un hash de HashPassword (p. ex. o
+// contrasinal dunha ligazón pública).
+func VerifyPassword(hash, password string) bool {
+	ok, _, err := verifyPassword(hash, password)
+	return err == nil && ok
+}
+
 // verifyPassword comproba password contra hash. rehash indica que o hash é
 // correcto pero non usa o algoritmo ou os parámetros actuais.
 func verifyPassword(hash, password string) (ok, rehash bool, err error) {

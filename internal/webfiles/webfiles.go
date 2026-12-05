@@ -23,7 +23,10 @@ import (
 
 	"github.com/lindae-coop/syncply/internal/accounts"
 	"github.com/lindae-coop/syncply/internal/files"
+	"github.com/lindae-coop/syncply/internal/files/view"
 	"github.com/lindae-coop/syncply/internal/pairing"
+	"github.com/lindae-coop/syncply/internal/shares"
+	"github.com/lindae-coop/syncply/internal/thumbs"
 	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
@@ -38,6 +41,9 @@ var templatesFS embed.FS
 var tmpl = webcore.MustParseTemplates(templatesFS, template.FuncMap{
 	"size": humanSize,
 	"add1": func(i int) int { return i + 1 },
+	"sub":  func(a, b int) int { return a - b },
+	// noURL: unha ligazón sen enlace á web de ficheiros (panel).
+	"noURL": func(r shareRow) shareRow { r.URL = ""; return r },
 }, "templates/*.html")
 
 // Resources devolve os recursos dun usuario (accounts.Service.UserResources).
@@ -46,6 +52,13 @@ type Resources func(ctx context.Context, user string) ([]accounts.Resource, erro
 type Options struct {
 	// Tamaño máximo dunha petición de subida (todos os ficheiros xuntos).
 	MaxUpload int64
+	// Caché das miniaturas; nil: sen miniaturas nin vista en grade.
+	Thumbs *thumbs.Cache
+	// Ligazóns públicas; nil: sen elas.
+	Shares *shares.Service
+	// Sesión do panel de administración, para /admin/ligazons; nil: sen
+	// esa sección.
+	Admin AdminAuth
 }
 
 type Web struct {
@@ -53,6 +66,7 @@ type Web struct {
 	resources Resources
 	files     *files.Service
 	opts      Options
+	sw        *shareWeb // ligazóns públicas
 }
 
 func New(sessions *webcore.Sessions[string], resources Resources, fsvc *files.Service, opts Options) *Web {
@@ -70,15 +84,19 @@ func (w *Web) Register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET "+Prefix+"{id}/{path...}", w.get)
 	mux.HandleFunc("POST "+Prefix+"{id}/{path...}", w.post)
+	if w.opts.Shares != nil {
+		w.registerShares(mux)
+	}
 }
 
 type crumb struct{ Name, URL string }
 
 type entryRow struct {
 	files.Entry
-	URL  string // ver (carpeta) ou descargar (ficheiro)
-	Path string // ruta relativa no recurso
-	Act  string // URL das accións sobre o elemento
+	URL   string // ver (carpeta) ou páxina do ficheiro (?ver=1)
+	Path  string // ruta relativa no recurso
+	Act   string // URL das accións sobre o elemento (e descarga dos ficheiros)
+	Thumb string // URL da miniatura, se a pode ter
 }
 
 type page struct {
@@ -98,6 +116,13 @@ type page struct {
 	Crumbs  []crumb
 	Entries []entryRow
 	Up      string // carpeta pai
+	Grid    bool   // vista en grade (con miniaturas)
+	Thumbs  bool   // hai miniaturas (pódese cambiar de vista)
+
+	File   *fileData  // páxina dun ficheiro e editor
+	Edit   *editData  // editor
+	Share  *shareForm // formulario «Compartir» (nil: non se pode)
+	Shares bool       // hai ligazóns públicas
 }
 
 // link: URL de rel no recurso id; as carpetas acaban en "/".
@@ -174,7 +199,7 @@ func (w *Web) index(rw http.ResponseWriter, r *http.Request) {
 	if user == "" {
 		return
 	}
-	p := &page{Tab: "ficheiros", FilesWeb: true, User: user, Resources: list}
+	p := &page{Tab: "ficheiros", FilesWeb: true, User: user, Resources: list, Shares: w.opts.Shares != nil}
 	p.Flash, p.FlashOK = w.sessions.TakeFlash(r)
 	tmpl.Render(rw, http.StatusOK, "ficheiros", p)
 }
@@ -205,7 +230,19 @@ func (w *Web) get(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !fi.IsDir() {
-		w.download(rw, r, fr, rel)
+		q := r.URL.Query()
+		switch {
+		case q.Has("ver"):
+			w.fileView(rw, r, user, res, rel)
+		case q.Has("bruto"):
+			w.raw(rw, r, fr, rel)
+		case q.Has("editar"):
+			w.editor(rw, r, user, res, rel)
+		case q.Has("miniatura"):
+			w.thumb(rw, r, fr, rel)
+		default:
+			w.download(rw, r, fr, rel)
+		}
 		return
 	}
 	// As carpetas, sempre con "/" final. r.URL.Path vén descodificado e
@@ -225,22 +262,48 @@ func (w *Web) get(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, user)
 		return
 	}
-	p := &page{Tab: "ficheiros", FilesWeb: true, User: user, Res: res, Dir: rel, DirURL: link(res.ID, rel, true)}
+	p := w.newPage(r, user, res, rel, true)
+	if len(p.Crumbs) > 1 {
+		p.Up = p.Crumbs[len(p.Crumbs)-2].URL
+	}
+	p.Thumbs = w.opts.Thumbs != nil
+	p.Share = w.shareForm(r, res)
+	p.Grid = p.Thumbs && gridView(rw, r)
+	for _, e := range entries {
+		ep := path.Join(rel, e.Name)
+		row := entryRow{Entry: e, URL: link(res.ID, ep, e.Dir), Path: ep, Act: link(res.ID, ep, false)}
+		if !e.Dir {
+			row.URL += "?ver=1"
+			if p.Thumbs && thumbs.Supported(e.Name) {
+				row.Thumb = row.Act + "?miniatura=1"
+			}
+		}
+		p.Entries = append(p.Entries, row)
+	}
+	tmpl.Render(rw, http.StatusOK, "carpeta", p)
+}
+
+// newPage prepara unha páxina do recurso res na ruta rel (carpeta se dir;
+// se non, ficheiro) coa ruta de navegación e a mensaxe pendente.
+func (w *Web) newPage(r *http.Request, user string, res *accounts.Resource, rel string, dir bool) *page {
+	p := &page{Tab: "ficheiros", FilesWeb: true, User: user, Res: res}
 	p.Flash, p.FlashOK = w.sessions.TakeFlash(r)
 	p.Crumbs = append(p.Crumbs, crumb{res.Label(), link(res.ID, "", true)})
 	if rel != "" {
 		parts := strings.Split(rel, "/")
 		for i := range parts {
-			p.Crumbs = append(p.Crumbs, crumb{parts[i], link(res.ID, strings.Join(parts[:i+1], "/"), true)})
+			last := i == len(parts)-1
+			p.Crumbs = append(p.Crumbs, crumb{parts[i], link(res.ID, strings.Join(parts[:i+1], "/"), dir || !last)})
 		}
-		p.Up = p.Crumbs[len(p.Crumbs)-2].URL
 	}
 	p.Title = p.Crumbs[len(p.Crumbs)-1].Name
-	for _, e := range entries {
-		ep := path.Join(rel, e.Name)
-		p.Entries = append(p.Entries, entryRow{Entry: e, URL: link(res.ID, ep, e.Dir), Path: ep, Act: link(res.ID, ep, false)})
+	if dir {
+		p.Dir, p.DirURL = rel, link(res.ID, rel, true)
+	} else {
+		p.Dir = path.Dir("/" + rel)[1:]
+		p.DirURL = link(res.ID, p.Dir, true)
 	}
-	tmpl.Render(rw, http.StatusOK, "carpeta", p)
+	return p
 }
 
 // extend amplía os prazos de lectura e escritura da conexión para unha
@@ -300,6 +363,10 @@ func message(err error) string {
 		return "O destino non é unha carpeta."
 	case errors.Is(err, files.ErrReadOnly):
 		return "Só tes permiso de lectura neste recurso."
+	case errors.Is(err, files.ErrChanged):
+		return "Cambiou mentres tanto (quizais noutro equipo)."
+	case errors.Is(err, files.ErrTooBig):
+		return "É demasiado grande."
 	}
 	return "Non se puido facer; proba de novo."
 }
@@ -322,13 +389,28 @@ func (w *Web) post(rw http.ResponseWriter, r *http.Request) {
 		w.upload(rw, r, user, res, rel)
 		return
 	}
-	r.Body = http.MaxBytesReader(rw, r.Body, 64<<10)
+	limit := int64(64 << 10)
+	if accion == "gardar" {
+		// Texto do editor: ata MaxText, que codificado no formulario
+		// (CRLF, %XX) pode ocupar bastante máis.
+		limit += 4 * view.MaxText
+	}
+	r.Body = http.MaxBytesReader(rw, r.Body, limit)
 	if err := r.ParseForm(); err != nil {
 		http.Error(rw, "petición non válida", http.StatusBadRequest)
 		return
 	}
 	var msg string
 	switch accion {
+	case "gardar":
+		w.save(rw, r, user, res, rel)
+		return
+	case "texto":
+		w.newText(rw, r, user, res, rel)
+		return
+	case "compartir":
+		w.share(rw, r, user, res, rel)
+		return
 	case "carpeta":
 		name := strings.TrimSpace(r.PostForm.Get("nome"))
 		back = link(res.ID, rel, true)

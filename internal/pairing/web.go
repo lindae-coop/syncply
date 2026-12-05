@@ -87,8 +87,9 @@ type Web struct {
 	opts WebOptions
 	now  func() time.Time
 
-	admin AdminBackend         // nil: sen panel de administración
-	files func(*http.ServeMux) // web de ficheiros (rexistra as súas rutas); nil: sen ela
+	admin      AdminBackend         // nil: sen panel de administración
+	adminPages []webcore.NavLink    // seccións engadidas ao panel (AdminPage)
+	files      func(*http.ServeMux) // web de ficheiros (rexistra as súas rutas); nil: sen ela
 
 	users  *webcore.Sessions[string] // nome do usuario
 	admins *webcore.Sessions[*adminSession]

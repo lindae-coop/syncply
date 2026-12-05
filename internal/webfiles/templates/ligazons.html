@@ -1,0 +1,122 @@
+{{/* Ligazóns públicas: páxinas sen sesión (/p/…), a ligazón recén creada, as
+     do usuario e as do panel de administración. */}}
+
+{{define "publica_head"}}{{template "head"}}
+</head>
+<body>
+<header class="barra"><div class="envoltorio">
+  <a class="marca" href="/"><img src="/static/logo.svg" alt="Syncply" width="76" height="76"></a>
+  <h1>Ligazón compartida</h1>
+</div></header>
+<main>
+{{if .Error}}<div class="msg errmsg">{{.Error}}</div>{{end}}
+{{end}}
+
+{{define "publica_erro"}}{{template "publica_head" .}}
+<p class="muted">Se a necesitas, pídelle unha nova a quen cha enviou.</p>
+{{template "foot"}}{{end}}
+
+{{define "publica"}}{{template "publica_head" .}}
+<section>
+{{if .Password}}
+  <h2>{{.Title}}</h2>
+  <p>Esta ligazón ten contrasinal. Se non o tes, pídello a quen cha enviou.</p>
+  <form method="post" action="{{.Token}}">
+    <label for="password">Contrasinal</label>
+    <input type="password" id="password" name="password" maxlength="256" autocomplete="off" required autofocus>
+    <p><button class="primary">Abrir</button></p>
+  </form>
+{{else if .File}}
+  <div class="con-accions cabeceira">
+    <h2>{{.Title}}</h2>
+    <a class="boton principal con-icona" href="{{.Token}}?descargar=1" download>{{template "ico_descargar"}}Descargar</a>
+  </div>
+  <p class="muted">{{size .File.Size}} · {{date .File.ModTime}}{{if .Share.MaxDownloads}} · descargas restantes: {{sub .Share.MaxDownloads .Share.Downloads}}{{end}}</p>
+  {{template "vista" .File}}
+{{else}}
+  {{if gt (len .Crumbs) 1}}<nav class="ruta" aria-label="Ruta">{{range $i, $c := .Crumbs}}{{if lt (add1 $i) (len $.Crumbs)}}{{if $i}}<span class="sep">/</span>{{end}}<a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}{{end}}</nav>{{end}}
+  <div class="con-accions cabeceira">
+    <h2>{{.Title}}</h2>
+    <a class="icona" href="?zip=1" title="Descargar a carpeta (zip)">{{template "ico_descargar"}}<span class="sr">Descargar a carpeta (zip)</span></a>
+  </div>
+  {{if .Up}}<div class="item entrada"><a class="name" href="{{.Up}}">{{template "ico_carpeta"}}..</a></div>{{end}}
+  {{range .Entries}}
+  <div class="item entrada">
+    <a class="name" href="{{.URL}}"{{if not .Dir}} download{{end}}>{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}</a>
+    <div class="muted">{{if not .Dir}}{{size .Size}} · {{end}}{{date .ModTime}}</div>
+  </div>
+  {{else}}<p class="muted">Esta carpeta está baleira.</p>{{end}}
+  {{if .Share.MaxDownloads}}<p class="muted">Descargas restantes: {{sub .Share.MaxDownloads .Share.Downloads}}.</p>{{end}}
+{{end}}
+  <p class="muted">Dispoñible ata {{date .Share.ExpiresAt}}.</p>
+</section>
+{{template "foot"}}{{end}}
+
+{{define "ligazon_creada"}}{{template "ficheiros_head" .}}
+<section>
+  <h2>Ligazón creada</h2>
+  <p>Para {{if .Created.Dir}}a carpeta{{else}}o ficheiro{{end}} «{{.Created.Name}}». <strong>Cópiaa agora</strong>: por seguridade, non se pode volver mostrar.</p>
+  <textarea id="ligazon" class="linktext" readonly rows="2" spellcheck="false">{{.Created.URL}}</textarea>
+  <div class="row"><button type="button" data-copy="ligazon" hidden>Copiar</button>
+    <span id="ligazon-copied" class="ok" hidden>Copiado</span></div>
+  <ul>
+    <li>Funciona ata o {{date .Created.ExpiresAt}}.</li>
+    {{if .Created.Password}}<li>Ten contrasinal: envíao por outra vía (non na mesma mensaxe ca a ligazón).</li>{{end}}
+    {{if .Created.MaxDl}}<li>Número máximo de descargas: {{.Created.MaxDl}}.</li>{{end}}
+    <li>Deixa de funcionar se a revogas, ou se perdes o acceso a este recurso.</li>
+  </ul>
+  <p><a href="/ficheiros/ligazons">As miñas ligazóns</a></p>
+</section>
+<script src="/static/copy.js"></script>
+{{template "foot"}}{{end}}
+
+{{/* Unha ligazón nas listaxes (datos: shareRow; admin: sen ligazón á web de ficheiros). */}}
+{{define "ligazon_datos"}}
+    <div class="datos">
+      {{if .URL}}<a class="name" href="{{.URL}}">{{else}}<span class="name">{{end}}{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}{{if .URL}}</a>{{else}}</span>{{end}}
+      <span class="tag">{{.Status}}</span>
+      <div class="path">{{.Resource.Name}}:/{{.Path}}</div>
+      <div class="muted">Creada o {{date .CreatedAt}} · caduca o {{date .ExpiresAt}} · descargas: {{.Downloads}}{{if .MaxDownloads}} de {{.MaxDownloads}}{{end}}{{if .HasPassword}} · con contrasinal{{end}}{{if not .LastAccess.IsZero}} · último acceso o {{date .LastAccess}}{{end}}</div>
+    </div>
+{{end}}
+
+{{define "ligazons"}}{{template "ficheiros_head" .}}
+<section>
+  <h2>As miñas ligazóns públicas</h2>
+  {{range .Shares}}
+  <div class="item entrada con-accions">
+    {{template "ligazon_datos" .}}
+    {{if eq .Status "activa"}}<form method="post" action="/ficheiros/ligazons">
+      <input type="hidden" name="id" value="{{.ID}}"><button class="danger">Revogar</button></form>{{end}}
+  </div>
+  {{else}}<p class="muted">Non tes ligazóns. Créaas desde a páxina dun ficheiro ou dunha carpeta, co botón «Compartir».</p>{{end}}
+  <p class="muted">As caducadas e as revogadas desaparecen desta lista aos 30 días.</p>
+</section>
+{{template "foot"}}{{end}}
+
+{{define "admin_ligazons"}}{{template "admin_head" .}}
+<section>
+  <h2>Límites das ligazóns públicas</h2>
+  <form method="post" action="/admin/ligazons">
+    <div class="flex">
+      <div><label for="dias">Caducidade máxima (días)</label>
+        <input type="number" id="dias" name="dias" min="1" max="3650" value="{{.Settings.MaxDays}}" required></div>
+      <div><label for="zip">Carpeta máxima para descargar en zip (MB)</label>
+        <input type="number" id="zip" name="zip" min="0" value="{{.Settings.MaxZipMB}}" required></div>
+      <button class="primary">Gardar</button>
+    </div>
+  </form>
+</section>
+<section>
+  <h2>Ligazóns públicas ({{len .Shares}})</h2>
+  {{range .Shares}}
+  <div class="item entrada con-accions">
+    {{template "ligazon_datos" (noURL .)}}
+    <div class="muted">De <strong>{{.CreatedBy}}</strong></div>
+    {{if eq .Status "activa"}}<form method="post" action="/admin/ligazons">
+      <input type="hidden" name="id" value="{{.ID}}"><button class="danger">Revogar</button></form>{{end}}
+  </div>
+  {{else}}<p class="muted">Ninguén creou ligazóns públicas.</p>{{end}}
+  <p class="muted">As caducadas e as revogadas bórranse aos 30 días.</p>
+</section>
+{{template "foot"}}{{end}}

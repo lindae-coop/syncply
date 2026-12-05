@@ -62,3 +62,9 @@ func (t *Templates) Render(rw http.ResponseWriter, code int, name string, data a
 		log.Printf("web: plantilla %s: %v", name, err)
 	}
 }
+
+// NavLink é unha ligazón dunha barra de navegación (On: a páxina actual).
+type NavLink struct {
+	Name, URL string
+	On        bool
+}

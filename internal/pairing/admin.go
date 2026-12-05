@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
 var (
@@ -145,14 +147,15 @@ type adminSession struct {
 }
 
 type adminPage struct {
-	Admin   string
-	User    string // formulario de entrada
-	Error   string
-	Flash   string
-	FlashOK bool
-	Minutes int // minutos ata que caduque a sesión do backend (0: sen dato)
-	Users   []adminUserRow
-	Groups  []AdminGroup
+	Admin    string
+	AdminNav []webcore.NavLink
+	User     string // formulario de entrada
+	Error    string
+	Flash    string
+	FlashOK  bool
+	Minutes  int // minutos ata que caduque a sesión do backend (0: sen dato)
+	Users    []adminUserRow
+	Groups   []AdminGroup
 	// Grupos que se poden asignar (secundarios).
 	GroupNames []string
 }
@@ -196,7 +199,7 @@ func (w *Web) adminIndex(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	d := &adminPage{Admin: s.admin}
+	d := &adminPage{Admin: s.admin, AdminNav: w.AdminNav(adminPath)}
 	if exp := s.api.Expires(); !exp.IsZero() {
 		d.Minutes = max(1, int(exp.Sub(w.now())/time.Minute))
 	}
@@ -272,6 +275,38 @@ func (w *Web) adminLogin(rw http.ResponseWriter, r *http.Request) {
 	log.Printf("admin: sesión iniciada por %q", user)
 	http.Redirect(rw, r, adminPath, http.StatusSeeOther)
 }
+
+// AdminPage engade unha sección ao panel (ruta baixo /admin/, xa
+// rexistrada por quen a chama) coa súa ligazón na barra. Hai que chamala
+// antes de Handler.
+func (w *Web) AdminPage(name, url string) {
+	w.adminPages = append(w.adminPages, webcore.NavLink{Name: name, URL: url})
+}
+
+// AdminNav é a barra do panel coa sección current marcada (nil se só hai a
+// principal).
+func (w *Web) AdminNav(current string) []webcore.NavLink {
+	if len(w.adminPages) == 0 {
+		return nil
+	}
+	nav := append([]webcore.NavLink{{Name: "Usuarios e grupos", URL: adminPath}}, w.adminPages...)
+	for i := range nav {
+		nav[i].On = nav[i].URL == current
+	}
+	return nav
+}
+
+// AdminName devolve o administrador con sesión na petición, ou "".
+func (w *Web) AdminName(r *http.Request) string {
+	if s := w.adminSession(r); s != nil {
+		return s.admin
+	}
+	return ""
+}
+
+// AdminSetFlash e AdminTakeFlash: mensaxe para a seguinte páxina do panel.
+func (w *Web) AdminSetFlash(r *http.Request, ok bool, msg string) { w.admins.SetFlash(r, ok, msg) }
+func (w *Web) AdminTakeFlash(r *http.Request) (string, bool)      { return w.admins.TakeFlash(r) }
 
 // adminSession devolve a sesión de administración válida (renovando a
 // caducidade por inactividade) ou nil.

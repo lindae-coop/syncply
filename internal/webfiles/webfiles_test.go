@@ -19,8 +19,10 @@ import (
 	"github.com/lindae-coop/syncply/internal/accounts"
 	"github.com/lindae-coop/syncply/internal/files"
 	"github.com/lindae-coop/syncply/internal/pairing"
+	"github.com/lindae-coop/syncply/internal/shares"
 	"github.com/lindae-coop/syncply/internal/stapi"
 	"github.com/lindae-coop/syncply/internal/store"
+	"github.com/lindae-coop/syncply/internal/thumbs"
 )
 
 const srvID = "SERVERA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA"
@@ -75,7 +77,17 @@ func newEnv(t *testing.T, maxUpload int64) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf := New(web.Sessions(), acc.UserResources, files.New(nil), Options{MaxUpload: maxUpload})
+	tc, err := thumbs.New(filepath.Join(dir, "miniaturas"), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acc.EnsureAdmin(ctx, "admin", "contrasinal-admin"); err != nil {
+		t.Fatal(err)
+	}
+	web.EnableAdmin(acc.AdminBackend())
+	web.AdminPage("Ligazóns públicas", AdminSharesPath)
+	wf := New(web.Sessions(), acc.UserResources, files.New(nil),
+		Options{MaxUpload: maxUpload, Thumbs: tc, Shares: shares.New(db.DB, acc.UserResources), Admin: web})
 	web.EnableFiles(wf.Register)
 	os.MkdirAll(filepath.Join(groups, "equipo", "docs"), 0o755)
 	os.WriteFile(filepath.Join(groups, "equipo", "docs", "informe.txt"), []byte("0123456789"), 0o644)

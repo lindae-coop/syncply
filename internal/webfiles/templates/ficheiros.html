@@ -12,15 +12,40 @@
     {{if not .Write}}<span class="tag">só lectura</span>{{end}}</div>
   {{else}}<p class="muted">Aínda non tes ningún recurso. Pídello á persoa que administra o servidor.</p>{{end}}
 </section>
+{{if .Shares}}<p><a class="con-icona" href="/ficheiros/ligazons">{{template "ico_compartir"}}As miñas ligazóns públicas</a></p>{{end}}
 {{end}}
 {{template "foot"}}{{end}}
 
+{{/* Ruta de navegación ata a carpeta que contén o elemento actual. */}}
+{{define "ruta"}}<nav class="ruta" aria-label="Ruta"><a href="/ficheiros/">Recursos</a>{{range $i, $c := .Crumbs}}{{if lt (add1 $i) (len $.Crumbs)}}<span class="sep">/</span><a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}{{end}}</nav>{{end}}
+
+{{/* Formulario «Compartir» (.Share) da páxina dun ficheiro ou carpeta. */}}
+{{define "compartir"}}{{with .Share}}<details class="accion">
+  <summary title="Compartir cunha ligazón">{{template "ico_compartir"}}<span class="sr">Compartir cunha ligazón</span></summary>
+  <form method="post" action="{{if $.File}}{{$.File.Act}}{{else}}{{$.DirURL}}{{end}}?accion=compartir" class="panel">
+    <h3>Compartir cunha ligazón</h3>
+    <p class="muted">Quen teña a ligazón poderá {{if $.File}}descargar este ficheiro{{else}}ver e descargar o que hai nesta carpeta{{end}} sen conta, ata que caduque. Non poderá cambiar nada.</p>
+    <div class="flex">
+      <div><label for="dias">Caduca en (días, máximo {{.MaxDays}})</label>
+        <input type="number" id="dias" name="dias" min="1" max="{{.MaxDays}}" value="{{.Days}}" required></div>
+      <div><label for="descargas">Máximo de descargas (opcional)</label>
+        <input type="number" id="descargas" name="descargas" min="1" placeholder="sen límite"></div>
+    </div>
+    <label for="contrasinal">Contrasinal (opcional)</label>
+    <input type="text" id="contrasinal" name="contrasinal" maxlength="256" autocomplete="off" spellcheck="false">
+    <p><button class="primary">Crear a ligazón</button></p>
+  </form>
+</details>{{end}}{{end}}
+
 {{define "carpeta"}}{{template "ficheiros_head" .}}
 <section>
-  <nav class="ruta" aria-label="Ruta"><a href="/ficheiros/">Recursos</a>{{range $i, $c := .Crumbs}}{{if lt (add1 $i) (len $.Crumbs)}}<span class="sep">/</span><a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}{{end}}</nav>
+  {{template "ruta" .}}
   <div class="con-accions cabeceira">
     <h2>{{.Title}}</h2>
+      {{if .Thumbs}}{{if .Grid}}<a class="icona" href="?vista=lista" title="Ver en lista">{{template "ico_lista"}}<span class="sr">Ver en lista</span></a>
+      {{else}}<a class="icona" href="?vista=grade" title="Ver en grade, con miniaturas">{{template "ico_grade"}}<span class="sr">Ver en grade, con miniaturas</span></a>{{end}}{{end}}
       <a class="icona" href="?zip=1" title="Descargar a carpeta (zip)">{{template "ico_descargar"}}<span class="sr">Descargar a carpeta (zip)</span></a>
+      {{template "compartir" .}}
       {{if .Res.Write}}
       <details class="accion">
         <summary title="Nova carpeta">{{template "ico_novo"}}<span class="sr">Nova carpeta</span></summary>
@@ -29,6 +54,16 @@
           <label for="nova">Nome</label>
           <div class="flex"><input class="grow" type="text" id="nova" name="nome" maxlength="200" required autocomplete="off">
             <button class="primary">Crear</button></div>
+        </form>
+      </details>
+      <details class="accion">
+        <summary title="Novo ficheiro de texto">{{template "ico_texto_novo"}}<span class="sr">Novo ficheiro de texto</span></summary>
+        <form method="post" action="{{.DirURL}}?accion=texto" class="panel">
+          <h3>Novo ficheiro de texto</h3>
+          <label for="novotexto">Nome</label>
+          <div class="flex"><input class="grow" type="text" id="novotexto" name="nome" maxlength="200" required autocomplete="off" placeholder="notas.txt">
+            <button class="primary">Crear e editar</button></div>
+          <p class="muted">Sen extensión, gárdase como <code>.txt</code>.</p>
         </form>
       </details>
       <details class="accion">
@@ -42,14 +77,25 @@
       </details>
       {{end}}
   </div>
+  {{if .Grid}}
+  <div class="grade">
+    {{if .Up}}<a class="tesela" href="{{.Up}}"><span class="miniatura">{{template "ico_carpeta"}}</span><span class="nome">..</span></a>{{end}}
+    {{range .Entries}}<a class="tesela" href="{{.URL}}" title="{{.Name}}">
+      <span class="miniatura">{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy" width="128" height="128">{{end}}</span>
+      <span class="nome">{{.Name}}</span>{{if .Conflict}}<span class="tag">conflito</span>{{end}}</a>
+    {{end}}
+  </div>
+  {{if not .Entries}}<p class="muted">Esta carpeta está baleira.</p>{{end}}
+  {{else}}
   {{if .Up}}<div class="item entrada"><a class="name" href="{{.Up}}">{{template "ico_carpeta"}}..</a></div>{{end}}
   {{range .Entries}}
   <div class="item entrada con-accions">
     <div class="datos">
-      <a class="name" href="{{.URL}}"{{if not .Dir}} download{{end}}>{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}</a>
+      <a class="name" href="{{.URL}}">{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}</a>
       {{if .Conflict}}<span class="tag" title="Copia creada por Syncthing cando dous equipos cambiaron o mesmo ficheiro">conflito</span>{{end}}
       <div class="muted">{{if not .Dir}}{{size .Size}} · {{end}}{{date .ModTime}}</div>
     </div>
+    {{if not .Dir}}<a class="icona" href="{{.Act}}" download title="Descargar">{{template "ico_descargar"}}<span class="sr">Descargar «{{.Name}}»</span></a>{{end}}
     {{if $.Res.Write}}
     <details class="accion">
       <summary title="Renomear ou mover">{{template "ico_xestionar"}}<span class="sr">Renomear ou mover «{{.Name}}»</span></summary>
@@ -78,5 +124,52 @@
     {{end}}
   </div>
   {{else}}<p class="muted">Esta carpeta está baleira.</p>{{end}}
+  {{end}}
 </section>
 {{template "foot"}}{{end}}
+
+{{define "ficheiro"}}{{template "ficheiros_head" .}}
+<section>
+  {{template "ruta" .}}
+  <div class="con-accions cabeceira">
+    <h2>{{.Title}}</h2>
+    <a class="icona" href="{{.File.Act}}" download title="Descargar">{{template "ico_descargar"}}<span class="sr">Descargar</span></a>
+    {{if .File.Editable}}<a class="icona" href="{{.File.Act}}?editar=1" title="Editar">{{template "ico_editar"}}<span class="sr">Editar</span></a>{{end}}
+    {{template "compartir" .}}
+  </div>
+  <p class="muted">{{size .File.Size}} · {{date .File.ModTime}}
+    {{if .File.Conflict}}<span class="tag" title="Copia creada por Syncthing cando dous equipos cambiaron o mesmo ficheiro">conflito</span>{{end}}</p>
+  {{template "vista" .File}}
+</section>
+{{template "foot"}}{{end}}
+
+{{define "editor"}}{{template "ficheiros_head" .}}
+<section>
+  {{template "ruta" .}}
+  <h2>{{if .Edit.New}}Novo: {{else}}Editar: {{end}}{{.Title}}</h2>
+  {{if .Edit.Conflict}}<div class="msg errmsg">O ficheiro cambiou mentres o editabas (quizais noutro equipo) e non se sobrescribiu.
+    Podes gardar o teu texto como unha copia ao lado, ou <a href="{{.File.Act}}?editar=1">descartalo e abrir a versión actual</a>.</div>{{end}}
+  <form method="post" action="{{.File.Act}}?accion=gardar" class="editor">
+    <input type="hidden" name="hash" value="{{.Edit.Hash}}">
+    <textarea name="contido" rows="24" spellcheck="false" autocomplete="off" aria-label="Contido de {{.Title}}">
+{{.Edit.Content}}</textarea>
+    <div class="row accions-final">
+      <a href="{{.File.Act}}?ver=1">Cancelar</a>
+      {{if .Edit.Conflict}}<button class="primary" name="copia" value="1">Gardar como copia</button>
+      {{else}}<button class="primary">Gardar</button>{{end}}
+    </div>
+  </form>
+</section>
+{{template "foot"}}{{end}}
+
+{{/* Previsualización dun ficheiro (datos: fileData). */}}
+{{define "vista"}}  <div class="vista">
+  {{if eq .Kind "imaxe"}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>
+  {{else if eq .Kind "audio"}}<audio controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este son: descárgao.</audio>
+  {{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este vídeo: descárgao.</video>
+  {{else if eq .Kind "pdf"}}<iframe src="{{.Act}}?bruto=1" title="{{.Name}}"></iframe>
+    <p><a href="{{.Act}}?bruto=1" target="_blank" rel="noopener">Abrir o PDF nunha lapela nova</a></p>
+  {{else if eq .Kind "texto"}}<pre class="texto">{{.Text}}</pre>
+  {{else}}<p class="muted">{{or .Note "Este tipo de ficheiro non se pode ver na web: descárgao para abrilo."}}</p>{{end}}
+  </div>
+{{end}}

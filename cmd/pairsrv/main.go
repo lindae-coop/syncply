@@ -25,8 +25,10 @@ import (
 	"github.com/lindae-coop/syncply/internal/accounts"
 	"github.com/lindae-coop/syncply/internal/files"
 	"github.com/lindae-coop/syncply/internal/pairing"
+	"github.com/lindae-coop/syncply/internal/shares"
 	"github.com/lindae-coop/syncply/internal/stapi"
 	"github.com/lindae-coop/syncply/internal/store"
+	"github.com/lindae-coop/syncply/internal/thumbs"
 	"github.com/lindae-coop/syncply/internal/webfiles"
 )
 
@@ -154,9 +156,27 @@ func main() {
 		log.Printf("web de ficheiros desactivada (files.disabled)")
 	} else {
 		fsvc := files.New(st)
-		wf := webfiles.New(web.Sessions(), acc.UserResources, fsvc, webfiles.Options{MaxUpload: cfg.Files.MaxUploadMB << 20})
+		wopts := webfiles.Options{MaxUpload: cfg.Files.MaxUploadMB << 20}
+		if cfg.Files.NoThumbnails {
+			log.Printf("miniaturas desactivadas (files.noThumbnails)")
+		} else {
+			// Xunto á BD (o volume do estado), fóra dos recursos.
+			dir := filepath.Join(filepath.Dir(*dbPath), "miniaturas")
+			if wopts.Thumbs, err = thumbs.New(dir, cfg.Files.ThumbCacheMB<<20); err != nil {
+				log.Fatalf("miniaturas: %v", err)
+			}
+			log.Printf("miniaturas en %s (ata %d MiB)", dir, cfg.Files.ThumbCacheMB)
+		}
+		// Ligazóns públicas (/p/…), coa súa sección no panel.
+		wopts.Shares = shares.New(db.DB, acc.UserResources)
+		if !cfg.Admin.Disabled {
+			wopts.Admin = web
+			web.AdminPage("Ligazóns públicas", webfiles.AdminSharesPath)
+		}
+		wf := webfiles.New(web.Sessions(), acc.UserResources, fsvc, wopts)
 		web.EnableFiles(wf.Register)
 		go purgeTrash(ctx, acc, fsvc, time.Duration(cfg.Files.TrashDays)*24*time.Hour)
+		go purgeShares(ctx, wopts.Shares)
 		log.Printf("web de ficheiros en %s (papeleira: %d días)", webfiles.Prefix, cfg.Files.TrashDays)
 	}
 	if cfg.Admin.Disabled {
@@ -208,6 +228,9 @@ type filesConfig struct {
 	Disabled    bool  `json:"disabled,omitempty"`
 	MaxUploadMB int64 `json:"maxUploadMB,omitempty"` // por petición; por defecto 4096
 	TrashDays   int   `json:"trashDays,omitempty"`   // días na papeleira; por defecto 30
+	// Miniaturas das imaxes (vista en grade): caché no directorio da BD.
+	NoThumbnails bool  `json:"noThumbnails,omitempty"`
+	ThumbCacheMB int64 `json:"thumbCacheMB,omitempty"` // tamaño máximo da caché; por defecto 256
 }
 
 // adminConfig é o panel de administración (/admin/). Activo por defecto; a
@@ -233,6 +256,9 @@ func loadConfig(path string) (*config, error) {
 	}
 	if c.Files.TrashDays <= 0 {
 		c.Files.TrashDays = 30
+	}
+	if c.Files.ThumbCacheMB <= 0 {
+		c.Files.ThumbCacheMB = 256
 	}
 	if c.Admin.GroupsDir == "" {
 		c.Admin.GroupsDir = DataDir + "/grupos"
@@ -366,4 +392,21 @@ func env(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// purgeShares borra cada día as ligazóns públicas caducadas ou revogadas hai
+// máis de 30 días.
+func purgeShares(ctx context.Context, sh *shares.Service) {
+	for {
+		if n, err := sh.Purge(ctx, 30*24*time.Hour); err != nil && ctx.Err() == nil {
+			log.Printf("ligazóns: limpeza: %v", err)
+		} else if n > 0 {
+			log.Printf("ligazóns: borradas %d caducadas ou revogadas", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
 }
