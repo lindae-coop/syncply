@@ -8,7 +8,7 @@ func TestLookup(t *testing.T) {
 		"a/b/c.pdf":   {Kind: PDF, MIME: "application/pdf"},
 		"notas.md":    {Kind: Text, MIME: "text/plain; charset=utf-8", Editable: true},
 		"páxina.html": {Kind: Text, Editable: true}, // nunca inline
-		"debuxo.svg":  {Kind: Text, Editable: true},
+		"debuxo.svg":  {Kind: Image, MIME: "image/svg+xml", Editable: true, Attachment: true},
 		"x.exe":       {},
 		"sen-ext":     {},
 	} {

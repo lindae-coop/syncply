@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/lindae-coop/syncply/internal/files/view"
 )
 
 var hashRe = regexp.MustCompile(`name="hash" value="([0-9a-f]{64})"`)
@@ -42,6 +44,19 @@ func TestViewAndRaw(t *testing.T) {
 	}
 	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "media-src 'self'") {
 		t.Fatal("CSP da páxina")
+	}
+	// Páxinas de ficheiros: máis anchas (clase no body) e con borrado.
+	os.WriteFile(filepath.Join(dir, "docs", "borrame.txt"), []byte("x"), 0o644)
+	if b := a.get(root + "docs/borrame.txt?ver=1").Body.String(); !strings.Contains(b, `<body class="ficheiros">`) ||
+		!strings.Contains(b, `action="`+root+`docs/borrame.txt?accion=borrar"`) {
+		t.Fatalf("clase ou borrado:\n%s", b)
+	}
+	rec = a.do(http.MethodPost, root+"docs/borrame.txt?accion=borrar", "application/x-www-form-urlencoded", nil, nil)
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || loc != root+"docs/" {
+		t.Fatalf("borrar desde a páxina do ficheiro: %d %q", rec.Code, loc)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs", "borrame.txt")); !os.IsNotExist(err) {
+		t.Fatalf("segue no recurso: %v", err)
 	}
 	// HTML: vese escapado no <pre>, nunca inline.
 	if b := a.get(root + "p.html?ver=1").Body.String(); !strings.Contains(b, "&lt;script&gt;") || strings.Contains(b, "<script>alert") {
@@ -74,7 +89,22 @@ func TestViewAndRaw(t *testing.T) {
 		!strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("txt: %v", h)
 	}
-	for _, f := range []string{"x.svg", "p.html", "app.exe"} {
+	// SVG: co seu tipo para o <img>, pero sempre como descarga e en sandbox.
+	if h := a.get(root + "x.svg?bruto=1").Header(); h.Get("Content-Type") != "image/svg+xml" ||
+		!strings.HasPrefix(h.Get("Content-Disposition"), "attachment") || !strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") ||
+		h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("svg: %v", h)
+	}
+	// Na súa páxina: só nun <img> (sen ligazón para abrilo) e editable.
+	if b := a.get(root + "x.svg?ver=1").Body.String(); !strings.Contains(b, `<img src="`+root+`x.svg?bruto=1"`) ||
+		strings.Contains(b, `<a href="`+root+`x.svg?bruto=1"`) || !strings.Contains(b, "x.svg?editar=1") || strings.Contains(b, "onload") {
+		t.Fatalf("páxina do svg:\n%s", b)
+	}
+	os.WriteFile(filepath.Join(dir, "grande.svg"), bytes.Repeat([]byte("<!-- -->"), view.MaxInert/8+1), 0o644)
+	if b := a.get(root + "grande.svg?ver=1").Body.String(); strings.Contains(b, "grande.svg?bruto=1") || !strings.Contains(b, "demasiado grande") {
+		t.Fatalf("svg grande:\n%s", b)
+	}
+	for _, f := range []string{"p.html", "app.exe"} {
 		h := a.get(root + f + "?bruto=1").Header()
 		if h.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") {
 			t.Errorf("%s inline: %v", f, h)
@@ -161,7 +191,8 @@ func TestEditorReadOnly(t *testing.T) {
 	}
 	a := e.login(t, "alice", "contrasinal-a")
 	ro := resID(t, e, "alice", "outro")
-	if b := a.get(ro + "de-bob.txt?ver=1").Body.String(); !strings.Contains(b, "privado") || strings.Contains(b, "?editar=1") {
+	if b := a.get(ro + "de-bob.txt?ver=1").Body.String(); !strings.Contains(b, "privado") || strings.Contains(b, "?editar=1") ||
+		strings.Contains(b, "?accion=borrar") {
 		t.Fatalf("só lectura:\n%s", b)
 	}
 	if msg, ok := a.form(ro+"de-bob.txt?accion=gardar", url.Values{"hash": {"x"}, "contido": {"pisado"}}); ok || !strings.Contains(msg, "lectura") {
@@ -183,6 +214,7 @@ func TestGridAndThumbs(t *testing.T) {
 	png.Encode(&buf, img)
 	os.WriteFile(filepath.Join(dir, "foto.png"), buf.Bytes(), 0o644)
 	os.WriteFile(filepath.Join(dir, "rota.jpg"), []byte("non é jpeg"), 0o644)
+	os.WriteFile(filepath.Join(dir, "debuxo.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
 	a := e.login(t, "alice", "contrasinal-a")
 	root := resID(t, e, "alice", "equipo")
 
@@ -191,7 +223,7 @@ func TestGridAndThumbs(t *testing.T) {
 	}
 	rec := a.get(root + "?vista=grade")
 	b := rec.Body.String()
-	if !strings.Contains(b, `<img src="`+root+`foto.png?miniatura=1"`) || !strings.Contains(b, `href="?vista=lista"`) || strings.Contains(b, "docs?miniatura") {
+	if !strings.Contains(b, `<img src="`+root+`foto.png?miniatura=1"`) || !strings.Contains(b, `<img src="`+root+`debuxo.svg?bruto=1"`) || !strings.Contains(b, `href="?vista=lista"`) || strings.Contains(b, "docs?miniatura") {
 		t.Fatalf("grade:\n%s", b)
 	}
 	// A vista lémbrase noutras carpetas (cookie).

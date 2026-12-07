@@ -5,6 +5,7 @@
    segundo o sistema. Ao cambiar a paleta, cambiala tamén en docs/index.html. */
 :root {
   color-scheme: light;
+  --sobre: var(--fondo-alt); /* fondo baixo o contido (cambia nas tarxetas) */
   --cian: #00ffff;
   --cian-suave: #d9ffff;
   --tinta: #000;
@@ -102,6 +103,7 @@ footer.pe a:hover { background: var(--cian); color: var(--negro); }
 
 /* Tarxetas */
 section {
+  --sobre: var(--fondo);
   background: var(--fondo); border: var(--borde); border-radius: var(--raio);
   box-shadow: var(--sombra); padding: 1.4rem 1.5rem 1.3rem; margin: 0 0 1.8rem;
 }
@@ -284,9 +286,49 @@ form.escoller { border-top: var(--borde-fino); padding-top: .8rem; margin-top: .
 }
 
 /* Web de ficheiros (pairsrv /ficheiros/): ruta e lista de elementos. */
-nav.ruta { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: 0 0 .8rem; font-weight: 700; }
-nav.ruta a { margin: 0; }
+/* Desprazamento horizontal sen barra, cunha sombra no lado onde queda
+   contido oculto (sombras con background-attachment: as tapas «local»
+   móvense co contido e tapan a sombra «scroll» cando se chega ao bordo).
+   --sobre é o fondo sobre o que está (tarxeta ou páxina). */
+nav.ruta, .fila-unica > .datos {
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; white-space: nowrap;
+  --sombra-despr: color-mix(in srgb, var(--tinta) 40%, transparent);
+  background:
+    linear-gradient(to right, var(--sobre) 40%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--sobre) 40%, transparent) right / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--sombra-despr), transparent) left / .8rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--sombra-despr), transparent) right / .8rem 100% no-repeat scroll;
+}
+nav.ruta::-webkit-scrollbar, .fila-unica > .datos::-webkit-scrollbar { display: none; }
+nav.ruta { display: flex; flex-wrap: nowrap; gap: .1rem; align-items: baseline; margin: 0 0 .8rem; font-weight: 700; }
+nav.ruta > * { flex: none; }
+/* A ruta da web de ficheiros nun único fillo (.dentro) dun nav en
+   row-reverse: se non cabe, empeza mostrando o final (a carpeta actual) e
+   desprázase cara á esquerda, sen JS e sen cambiar a orde do documento.
+   Ocupa polo menos todo o ancho, para que as pezas que tapan as sombras
+   (abaixo) estean nos bordos cando a ruta cabe. */
+nav.ruta:has(> .dentro) { flex-direction: row-reverse; }
+nav.ruta > .dentro { display: flex; gap: .1rem; align-items: baseline; flex: 1 0 auto; min-width: 100%; }
+nav.ruta > .dentro > * { flex: none; }
+/* Aquí os fondos «local» non funcionan (row-reverse): as sombras quedan
+   fixas nos bordos e tápanas dúas pezas do fondo que van co contido. */
+nav.ruta:has(> .dentro) {
+  background:
+    radial-gradient(farthest-side at 0 50%, var(--sombra-despr), transparent) left / .8rem 100% no-repeat,
+    radial-gradient(farthest-side at 100% 50%, var(--sombra-despr), transparent) right / .8rem 100% no-repeat;
+}
+nav.ruta > .dentro::before, nav.ruta > .dentro::after { content: ""; flex: none; align-self: stretch; width: .9rem; background: var(--sobre); }
+nav.ruta > .dentro::before { margin-right: -.45rem; }
+nav.ruta > .dentro::after { margin-left: auto; }
+nav.ruta a { margin: 0; padding: .15rem .45rem; }
 nav.ruta .sep { color: var(--apagado); }
+nav.ruta h2 { margin: 0 0 0 .35rem; }
+/* Fila que non se parte: só cando ten un despregable aberto, que pasa á
+   liña seguinte (ver details.accion[open]). */
+.con-accions.fila-unica { flex-wrap: nowrap; }
+.con-accions.fila-unica:has(> details[open]) { flex-wrap: wrap; }
+.con-accions.fila-unica > .datos { flex: 1 1 0; }
+.con-accions.fila-unica > .datos .name { white-space: nowrap; word-break: normal; }
 .entrada.con-accions > .datos { flex-basis: 10rem; }
 .entrada .name { display: inline-flex; align-items: center; gap: .45rem; word-break: break-word; }
 .entrada .name svg { width: 1.2rem; height: 1.2rem; flex: none; fill: none; stroke: currentColor;
@@ -316,3 +358,23 @@ a.tesela .nome { width: 100%; text-align: center; font-size: .92em; overflow: hi
   white-space: nowrap; }
 input[type=number] { max-width: 12rem; }
 form.editor .accions-final { margin-top: 1rem; align-items: center; } /* que un contido ancho non o saque da tarxeta */
+/* As páxinas de ficheiros (body.ficheiros) aproveitan o ancho: máis anchas
+   en pantallas grandes (tamén a barra, que segue aliñada) e sen tarxeta en
+   pequenas, para que listas, grade e previsualizacións ocupen toda a pantalla. */
+body.ficheiros { --ancho: 76rem; }
+@media (max-width: 40rem) {
+  body.ficheiros main { padding: 1rem .6rem 2.5rem; }
+  body.ficheiros section { --sobre: var(--fondo-alt); background: none; border: 0; box-shadow: none; padding: 0; }
+}
+/* Grade en pantallas pequenas: tres columnas (~100 px, que coas miniaturas
+   de 256 px se ven nítidas en móbiles de densidade 2,5–3), máis xuntas. */
+@media (max-width: 40rem) {
+  .grade { grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: .5rem; }
+  a.tesela { padding: .15rem; gap: .2rem; border-radius: 8px; }
+  a.tesela .miniatura { border-radius: 8px; }
+  a.tesela .miniatura svg { width: 34%; height: 34%; }
+  a.tesela .nome { font-size: .8em; }
+}
+/* O pé (logo, créditos e licenza) queda debaixo da pantalla: só se ve
+   desprazando máis aló do final do contido. */
+body.ficheiros main { min-height: 100vh; }

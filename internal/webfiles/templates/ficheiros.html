@@ -16,8 +16,9 @@
 {{end}}
 {{template "foot"}}{{end}}
 
-{{/* Ruta de navegación ata a carpeta que contén o elemento actual. */}}
-{{define "ruta"}}<nav class="ruta" aria-label="Ruta"><a href="/ficheiros/">Recursos</a>{{range $i, $c := .Crumbs}}{{if lt (add1 $i) (len $.Crumbs)}}<span class="sep">/</span><a href="{{$c.URL}}">{{$c.Name}}</a>{{end}}{{end}}</nav>{{end}}
+{{/* Ruta de navegación nunha soa liña (desprazable se non cabe): o último
+     elemento é o título da páxina (carpeta, ficheiro ou o que se edita). */}}
+{{define "ruta"}}<nav class="ruta" aria-label="Ruta"><span class="dentro"><a href="/ficheiros/">Recursos</a>{{range $i, $c := .Crumbs}}<span class="sep">/</span>{{if lt (add1 $i) (len $.Crumbs)}}<a href="{{$c.URL}}">{{$c.Name}}</a>{{else}}<h2 aria-current="page">{{with $.Edit}}{{if .New}}Novo: {{else}}Editar: {{end}}{{end}}{{$.Title}}</h2>{{end}}{{end}}</span></nav>{{end}}
 
 {{/* Formulario «Compartir» (.Share) da páxina dun ficheiro ou carpeta. */}}
 {{define "compartir"}}{{with .Share}}<details class="accion">
@@ -40,8 +41,7 @@
 {{define "carpeta"}}{{template "ficheiros_head" .}}
 <section>
   {{template "ruta" .}}
-  <div class="con-accions cabeceira">
-    <h2>{{.Title}}</h2>
+  <div class="con-accions cabeceira fila-unica">
       {{if .Thumbs}}{{if .Grid}}<a class="icona" href="?vista=lista" title="Ver en lista">{{template "ico_lista"}}<span class="sr">Ver en lista</span></a>
       {{else}}<a class="icona" href="?vista=grade" title="Ver en grade, con miniaturas">{{template "ico_grade"}}<span class="sr">Ver en grade, con miniaturas</span></a>{{end}}{{end}}
       <a class="icona" href="?zip=1" title="Descargar a carpeta (zip)">{{template "ico_descargar"}}<span class="sr">Descargar a carpeta (zip)</span></a>
@@ -89,7 +89,7 @@
   {{else}}
   {{if .Up}}<div class="item entrada"><a class="name" href="{{.Up}}">{{template "ico_carpeta"}}..</a></div>{{end}}
   {{range .Entries}}
-  <div class="item entrada con-accions">
+  <div class="item entrada con-accions fila-unica">
     <div class="datos">
       <a class="name" href="{{.URL}}">{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{.Name}}</a>
       {{if .Conflict}}<span class="tag" title="Copia creada por Syncthing cando dous equipos cambiaron o mesmo ficheiro">conflito</span>{{end}}
@@ -131,11 +131,20 @@
 {{define "ficheiro"}}{{template "ficheiros_head" .}}
 <section>
   {{template "ruta" .}}
-  <div class="con-accions cabeceira">
-    <h2>{{.Title}}</h2>
+  <div class="con-accions cabeceira fila-unica">
     <a class="icona" href="{{.File.Act}}" download title="Descargar">{{template "ico_descargar"}}<span class="sr">Descargar</span></a>
     {{if .File.Editable}}<a class="icona" href="{{.File.Act}}?editar=1" title="Editar">{{template "ico_editar"}}<span class="sr">Editar</span></a>{{end}}
     {{template "compartir" .}}
+    {{if .Res.Write}}
+    <details class="accion perigo">
+      <summary title="Levar á papeleira">{{template "ico_borrar"}}<span class="sr">Levar á papeleira</span></summary>
+      <form method="post" action="{{.File.Act}}?accion=borrar" class="panel">
+        <h3>Levar á papeleira</h3>
+        <p class="muted">Deixa de estar en todos os equipos. Garda unha copia na papeleira do servidor durante un tempo.</p>
+        <button class="danger">Levar á papeleira</button>
+      </form>
+    </details>
+    {{end}}
   </div>
   <p class="muted">{{size .File.Size}} · {{date .File.ModTime}}
     {{if .File.Conflict}}<span class="tag" title="Copia creada por Syncthing cando dous equipos cambiaron o mesmo ficheiro">conflito</span>{{end}}</p>
@@ -146,7 +155,6 @@
 {{define "editor"}}{{template "ficheiros_head" .}}
 <section>
   {{template "ruta" .}}
-  <h2>{{if .Edit.New}}Novo: {{else}}Editar: {{end}}{{.Title}}</h2>
   {{if .Edit.Conflict}}<div class="msg errmsg">O ficheiro cambiou mentres o editabas (quizais noutro equipo) e non se sobrescribiu.
     Podes gardar o teu texto como unha copia ao lado, ou <a href="{{.File.Act}}?editar=1">descartalo e abrir a versión actual</a>.</div>{{end}}
   <form method="post" action="{{.File.Act}}?accion=gardar" class="editor">
@@ -164,7 +172,7 @@
 
 {{/* Previsualización dun ficheiro (datos: fileData). */}}
 {{define "vista"}}  <div class="vista">
-  {{if eq .Kind "imaxe"}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>
+  {{if eq .Kind "imaxe"}}{{if .Inert}}<img src="{{.Act}}?bruto=1" alt="{{.Name}}">{{else}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>{{end}}
   {{else if eq .Kind "audio"}}<audio controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este son: descárgao.</audio>
   {{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este vídeo: descárgao.</video>
   {{else if eq .Kind "pdf"}}<iframe src="{{.Act}}?bruto=1" title="{{.Name}}"></iframe>

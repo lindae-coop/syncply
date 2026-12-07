@@ -271,6 +271,7 @@ func (w *Web) publicGet(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) fillPreview(fd *fileData, fr files.Resource, rel string) {
 	t := view.Lookup(rel)
 	fd.Kind = kindNames[t.Kind]
+	inert(fd, t)
 	if t.Kind != view.Text {
 		return
 	}

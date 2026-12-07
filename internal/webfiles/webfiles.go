@@ -274,7 +274,10 @@ func (w *Web) get(rw http.ResponseWriter, r *http.Request) {
 		row := entryRow{Entry: e, URL: link(res.ID, ep, e.Dir), Path: ep, Act: link(res.ID, ep, false)}
 		if !e.Dir {
 			row.URL += "?ver=1"
-			if p.Thumbs && thumbs.Supported(e.Name) {
+			if t := view.Lookup(e.Name); p.Thumbs && t.Attachment && t.Kind == view.Image && e.Size <= view.MaxInert {
+				// SVG: o propio ficheiro (vectorial) nun <img>.
+				row.Thumb = row.Act + "?bruto=1"
+			} else if p.Thumbs && thumbs.Supported(e.Name) {
 				row.Thumb = row.Act + "?miniatura=1"
 			}
 		}

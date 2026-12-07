@@ -14,6 +14,8 @@ Estimación: **base 13–19 d** + miniaturas 2–3 d + previsualización 1,5–2
 
 **Paso 8 feito e publicado na v0.8.0 e aplicado no servidor da cooperativa (2026-12-05):** previsualización, editor, miniaturas e ligazóns públicas (ver o paso 8). `/security-review` sen achados; `make deploytest` (agora desde v0.7.0, con ligazón pública) correcto.
 
+**Melloras da web de ficheiros (2026-12-07, sen publicar):** máis ancha (sen tarxeta en pantallas pequenas, 76rem nas grandes), ruta nunha liña desprazable que empeza polo final (só CSS: `row-reverse`), accións nunha liña, nomes longos desprazables, pé debaixo da pantalla, grade de 3 columnas en móbil, «Levar á papeleira» na páxina do ficheiro e previsualización de SVG (só nun `<img>`; o bruto sempre como descarga e en sandbox, ata 2 MB). Pendente avaliado: Markdown renderizado (goldmark) e resaltado ao editar (superposición propia en JS).
+
 **Seguinte:** limpeza no servidor desde o 2026-12-10 (`podman volume rm syncply_sftpgo`, `rm -r ~/syncply-antes-v0.7.0`), os pendentes menores.
 
 **Pendentes menores apuntados nos pasos:** restaurar desde a papeleira na web; `LICENZAS.txt` de pairsrv (rexenérase ao compilar, agora con `x/crypto`); proba de subida de 1 GB cun servidor con pouca memoria; pasar a web do cliente a `webcore` (opcional).

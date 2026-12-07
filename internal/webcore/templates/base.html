@@ -39,7 +39,7 @@
      ou "equipos") e .FilesWeb (hai web de ficheiros). Abre <main>. */}}
 {{define "barra_usuario"}}
 </head>
-<body>
+<body{{if eq .Tab "ficheiros"}} class="ficheiros"{{end}}>
 <header class="barra"><div class="envoltorio">
   <a class="marca" href="/"><img src="/static/logo.svg" alt="Syncply" width="76" height="76"></a>
   <h1>{{if eq .Tab "ficheiros"}}Os meus ficheiros{{else if eq .Tab "vincular"}}Vincular un equipo{{else}}Os meus equipos{{end}}</h1>

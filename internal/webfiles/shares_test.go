@@ -76,6 +76,16 @@ func TestPublicFile(t *testing.T) {
 	if rec := anon.get(p); rec.Code != http.StatusNotFound {
 		t.Fatalf("revogada: %d", rec.Code)
 	}
+	// SVG nunha ligazón pública: só nun <img> e o bruto como descarga.
+	os.WriteFile(filepath.Join(e.groups, "equipo", "x.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
+	ps := a.share(root+"x.svg", url.Values{"dias": {"7"}})
+	if b := anon.get(ps).Body.String(); !strings.Contains(b, `<img src="`+ps+`?bruto=1"`) || strings.Contains(b, `<a href="`+ps+`?bruto=1"`) {
+		t.Fatalf("svg público:\n%s", b)
+	}
+	if h := anon.get(ps + "?bruto=1").Header(); h.Get("Content-Type") != "image/svg+xml" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") ||
+		!strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("svg público bruto: %v", h)
+	}
 }
 
 func TestPublicDir(t *testing.T) {

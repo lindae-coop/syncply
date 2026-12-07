@@ -44,6 +44,7 @@ type fileData struct {
 	Text     string // contido (texto)
 	Note     string // por que non se mostra
 	Editable bool
+	Inert    bool // só dentro dun <img>, sen ligazón para abrilo (SVG)
 }
 
 type editData struct {
@@ -83,7 +84,12 @@ func (w *Web) fileView(rw http.ResponseWriter, r *http.Request, user string, res
 			fd.Text = view.ForEditor(b)
 			fd.Editable = res.Write && t.Editable
 		}
+	} else {
+		// SVG: vese como imaxe e edítase como texto (o editor comproba o
+		// contido).
+		fd.Editable = res.Write && t.Editable
 	}
+	inert(fd, t)
 	p := w.newPage(r, user, res, rel, false)
 	p.File = fd
 	p.Share = w.shareForm(r, res)
@@ -108,7 +114,12 @@ func (w *Web) raw(rw http.ResponseWriter, r *http.Request, fr files.Resource, re
 	extend(rw)
 	h := rw.Header()
 	h.Set("Content-Type", t.MIME)
-	h.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": path.Base(rel)}))
+	disp := "inline"
+	if t.Attachment {
+		// Abrilo directamente descárgao; un <img> móstrao igual.
+		disp = "attachment"
+	}
+	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": path.Base(rel)}))
 	if t.Kind == view.PDF {
 		h.Set("Content-Security-Policy", rawPDFCSP)
 		h.Set("X-Frame-Options", "SAMEORIGIN")
@@ -118,6 +129,18 @@ func (w *Web) raw(rw http.ResponseWriter, r *http.Request, fr files.Resource, re
 	// Permite reutilizalo (p. ex. ao avanzar nun vídeo) mentres non cambie.
 	h.Set("Cache-Control", "private, no-cache")
 	http.ServeContent(rw, r, "", fi.ModTime(), f)
+}
+
+// inert prepara a vista dos tipos que só se mostran nun <img> (SVG): sen
+// ligazón para abrilos e só ata view.MaxInert.
+func inert(fd *fileData, t view.Type) {
+	if !t.Attachment {
+		return
+	}
+	fd.Inert = true
+	if fd.Size > view.MaxInert {
+		fd.Kind, fd.Note = "", "É demasiado grande para velo aquí (máis de "+humanSize(view.MaxInert)+"): descárgao para abrilo."
+	}
 }
 
 // editable le o ficheiro para editalo; se non se pode, devolve a mensaxe

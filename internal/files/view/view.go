@@ -3,9 +3,11 @@
 // como texto e, en thumb.go, que ten miniatura. Un formato novo é unha
 // entrada máis no rexistro (Register), sen tocar a web.
 //
-// Seguridade: só os tipos rexistrados se serven inline. HTML, SVG, XML e
+// Seguridade: só os tipos rexistrados se serven inline. HTML, XML e
 // calquera outro tipo descárganse sempre: o contido é dos usuarios e vai na
-// mesma orixe ca a web.
+// mesma orixe ca a web. O SVG sérvese co seu tipo pero sempre como descarga
+// (Attachment): só se mostra dentro dun <img>, onde os navegadores non
+// executan os seus scripts nin cargan nada externo.
 package view
 
 import (
@@ -37,7 +39,15 @@ type Type struct {
 	// Editable como texto plano (se ademais é UTF-8 válido, sen NUL e
 	// ≤ MaxText).
 	Editable bool
+	// Attachment: o contido sérvese co tipo MIME pero sempre como descarga.
+	// Só se pode mostrar dentro dun <img> (que non fai caso da descarga),
+	// nunca abrilo directamente, e ata MaxInert.
+	Attachment bool
 }
+
+// MaxInert é o tamaño máximo dos tipos Attachment (SVG) para mostralos:
+// os maiores, ou feitos para pesar, poderían facer lento o navegador.
+const MaxInert = 2 << 20
 
 // MaxText é o tamaño máximo para previsualizar ou editar texto.
 const MaxText = 1 << 20
@@ -107,7 +117,9 @@ func init() {
 	}
 	// Linguaxes de marcas: vense e edítanse como texto no <pre> e no editor,
 	// pero o contido en bruto nunca se serve inline (executaría scripts).
-	for _, ext := range strings.Fields(`.html .htm .xml .svg .xhtml`) {
+	for _, ext := range strings.Fields(`.html .htm .xml .xhtml`) {
 		Register(ext, Type{Kind: Text, Editable: true})
 	}
+	// SVG: imaxe só nun <img> (ver Attachment) e editable como texto.
+	Register(".svg", Type{Kind: Image, MIME: "image/svg+xml", Editable: true, Attachment: true})
 }
