@@ -97,6 +97,9 @@ type entryRow struct {
 	Path  string // ruta relativa no recurso
 	Act   string // URL das accións sobre o elemento (e descarga dos ficheiros)
 	Thumb string // URL da miniatura, se a pode ter
+	// Vector: a miniatura é o propio SVG (pode ser transparente e de
+	// calquera proporción: vese enteiro e tapa a icona).
+	Vector bool
 }
 
 type page struct {
@@ -276,7 +279,7 @@ func (w *Web) get(rw http.ResponseWriter, r *http.Request) {
 			row.URL += "?ver=1"
 			if t := view.Lookup(e.Name); p.Thumbs && t.Attachment && t.Kind == view.Image && e.Size <= view.MaxInert {
 				// SVG: o propio ficheiro (vectorial) nun <img>.
-				row.Thumb = row.Act + "?bruto=1"
+				row.Thumb, row.Vector = row.Act+"?bruto=1", true
 			} else if p.Thumbs && thumbs.Supported(e.Name) {
 				row.Thumb = row.Act + "?miniatura=1"
 			}

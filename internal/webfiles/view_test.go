@@ -223,7 +223,7 @@ func TestGridAndThumbs(t *testing.T) {
 	}
 	rec := a.get(root + "?vista=grade")
 	b := rec.Body.String()
-	if !strings.Contains(b, `<img src="`+root+`foto.png?miniatura=1"`) || !strings.Contains(b, `<img src="`+root+`debuxo.svg?bruto=1"`) || !strings.Contains(b, `href="?vista=lista"`) || strings.Contains(b, "docs?miniatura") {
+	if !strings.Contains(b, `<img src="`+root+`foto.png?miniatura=1"`) || !strings.Contains(b, `<img src="`+root+`debuxo.svg?bruto=1" alt="" loading="lazy" width="128" height="128" class="vector">`) || !strings.Contains(b, `href="?vista=lista"`) || strings.Contains(b, "docs?miniatura") {
 		t.Fatalf("grade:\n%s", b)
 	}
 	// A vista lémbrase noutras carpetas (cookie).

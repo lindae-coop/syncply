@@ -81,7 +81,7 @@
   <div class="grade">
     {{if .Up}}<a class="tesela" href="{{.Up}}"><span class="miniatura">{{template "ico_carpeta"}}</span><span class="nome">..</span></a>{{end}}
     {{range .Entries}}<a class="tesela" href="{{.URL}}" title="{{.Name}}">
-      <span class="miniatura">{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy" width="128" height="128">{{end}}</span>
+      <span class="miniatura">{{if .Dir}}{{template "ico_carpeta"}}{{else}}{{template "ico_ficheiro"}}{{end}}{{if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy" width="128" height="128"{{if .Vector}} class="vector"{{end}}>{{end}}</span>
       <span class="nome">{{.Name}}</span>{{if .Conflict}}<span class="tag">conflito</span>{{end}}</a>
     {{end}}
   </div>
@@ -172,7 +172,7 @@
 
 {{/* Previsualización dun ficheiro (datos: fileData). */}}
 {{define "vista"}}  <div class="vista">
-  {{if eq .Kind "imaxe"}}{{if .Inert}}<img src="{{.Act}}?bruto=1" alt="{{.Name}}">{{else}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>{{end}}
+  {{if eq .Kind "imaxe"}}{{if .Inert}}<img src="{{.Act}}?bruto=1" alt="{{.Name}}" class="vector">{{else}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>{{end}}
   {{else if eq .Kind "audio"}}<audio controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este son: descárgao.</audio>
   {{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este vídeo: descárgao.</video>
   {{else if eq .Kind "pdf"}}<iframe src="{{.Act}}?bruto=1" title="{{.Name}}"></iframe>

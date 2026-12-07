@@ -354,6 +354,15 @@ a.tesela .miniatura { position: relative; display: grid; place-items: center; wi
 a.tesela .miniatura svg { width: 40%; height: 40%; fill: none; stroke: currentColor; stroke-width: 1.6;
   stroke-linecap: round; stroke-linejoin: round; }
 a.tesela .miniatura img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* SVG: enteiro (logos, debuxos) e sobre fondo opaco, para que non se vexa
+   a icona de debaixo polas partes transparentes. As miniaturas das fotos
+   son JPEG opacos; a dunha imaxe sen miniatura é un GIF transparente que
+   deixa ver a icona. */
+a.tesela .miniatura img.vector { object-fit: contain; padding: 10%; }
+/* Fondo de cadros grises medios detrás dos SVG (coma nos editores de
+   imaxes): indica a transparencia e deixa ver tanto debuxos escuros coma
+   claros, tamén en modo escuro. */
+img.vector { background: repeating-conic-gradient(#b4b4b4 0 25%, #d2d2d2 0 50%) 50% / 16px 16px; }
 a.tesela .nome { width: 100%; text-align: center; font-size: .92em; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
 input[type=number] { max-width: 12rem; }
