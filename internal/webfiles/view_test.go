@@ -64,7 +64,7 @@ func TestViewAndRaw(t *testing.T) {
 	}
 	for _, c := range []struct{ file, kind string }{
 		{"foto.png", `<img src="` + root + `foto.png?bruto=1"`},
-		{"doc.pdf", `<iframe src="` + root + `doc.pdf?bruto=1"`},
+		{"doc.pdf", `<object data="` + root + `doc.pdf?bruto=1" type="application/pdf"`},
 		{"bin.txt", "Non parece texto"},
 		{"app.exe", "non se pode ver na web"},
 	} {

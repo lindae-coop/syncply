@@ -175,7 +175,9 @@
   {{if eq .Kind "imaxe"}}{{if .Inert}}<img src="{{.Act}}?bruto=1" alt="{{.Name}}" class="vector">{{else}}<a href="{{.Act}}?bruto=1"><img src="{{.Act}}?bruto=1" alt="{{.Name}}"></a>{{end}}
   {{else if eq .Kind "audio"}}<audio controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este son: descárgao.</audio>
   {{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Act}}?bruto=1">O navegador non pode reproducir este vídeo: descárgao.</video>
-  {{else if eq .Kind "pdf"}}<iframe src="{{.Act}}?bruto=1" title="{{.Name}}"></iframe>
+  {{else if eq .Kind "pdf"}}{{/* <object> e non <iframe>: os navegadores sen visor de PDF (Chrome e Brave en
+       Android) mostran o contido de dentro; nun <iframe> fallaban cunha páxina de erro. */}}<object data="{{.Act}}?bruto=1" type="application/pdf" aria-label="{{.Name}}">
+    <p class="muted sen-visor">Este navegador non pode mostrar o PDF dentro da páxina: ábreo nunha lapela nova ou descárgao.</p></object>
     <p><a href="{{.Act}}?bruto=1" target="_blank" rel="noopener">Abrir o PDF nunha lapela nova</a></p>
   {{else if eq .Kind "texto"}}<pre class="texto">{{.Text}}</pre>
   {{else}}<p class="muted">{{or .Note "Este tipo de ficheiro non se pode ver na web: descárgao para abrilo."}}</p>{{end}}

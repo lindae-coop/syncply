@@ -20,9 +20,9 @@ import (
 	"github.com/lindae-coop/syncply/internal/webcore"
 )
 
-// filePageCSP: a da web máis audio, vídeo e o marco do PDF (todo desta
+// filePageCSP: a da web máis audio, vídeo e o PDF (<object>) (todo desta
 // orixe, servido por raw coas súas propias restricións).
-const filePageCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+const filePageCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src 'self'; object-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // rawCSP: o contido dos usuarios ábrese nun documento sen orixe (sandbox):
 // mesmo se o navegador o interpretase como HTML, non executaría scripts nin
