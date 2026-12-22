@@ -159,7 +159,7 @@
     Podes gardar o teu texto como unha copia ao lado, ou <a href="{{.File.Act}}?editar=1">descartalo e abrir a versión actual</a>.</div>{{end}}
   <form method="post" action="{{.File.Act}}?accion=gardar" class="editor">
     <input type="hidden" name="hash" value="{{.Edit.Hash}}">
-    <textarea name="contido" rows="24" spellcheck="false" autocomplete="off" aria-label="Contido de {{.Title}}">
+    <textarea name="contido" rows="24" spellcheck="false" autocomplete="off" aria-label="Contido de {{.Title}}"{{with .Edit.Lang}} data-resaltar="{{.}}"{{end}}>
 {{.Edit.Content}}</textarea>
     <div class="row accions-final">
       <a href="{{.File.Act}}?ver=1">Cancelar</a>
@@ -167,6 +167,7 @@
       {{else}}<button class="primary">Gardar</button>{{end}}
     </div>
   </form>
+  {{if .Edit.Lang}}<script src="/static/editor.js" defer></script>{{end}}
 </section>
 {{template "foot"}}{{end}}
 
@@ -179,7 +180,9 @@
        Android) mostran o contido de dentro; nun <iframe> fallaban cunha páxina de erro. */}}<object data="{{.Act}}?bruto=1" type="application/pdf" aria-label="{{.Name}}">
     <p class="muted sen-visor">Este navegador non pode mostrar o PDF dentro da páxina: ábreo nunha lapela nova ou descárgao.</p></object>
     <p><a href="{{.Act}}?bruto=1" target="_blank" rel="noopener">Abrir o PDF nunha lapela nova</a></p>
-  {{else if eq .Kind "texto"}}<pre class="texto">{{.Text}}</pre>
+  {{else if eq .Kind "markdown"}}<p class="cambiar-vista"><a href="{{.SourceURL}}">Ver o código</a></p>
+  <div class="markdown">{{.HTML}}</div>
+  {{else if eq .Kind "texto"}}{{with .RenderedURL}}<p class="cambiar-vista"><a href="{{.}}">Ver formatado</a></p>{{end}}<pre class="texto">{{.Text}}</pre>
   {{else}}<p class="muted">{{or .Note "Este tipo de ficheiro non se pode ver na web: descárgao para abrilo."}}</p>{{end}}
   </div>
 {{end}}

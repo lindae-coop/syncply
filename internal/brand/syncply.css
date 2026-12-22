@@ -391,3 +391,33 @@ body.ficheiros { --ancho: 76rem; }
 /* O pé (logo, créditos e licenza) queda debaixo da pantalla: só se ve
    desprazando máis aló do final do contido. */
 body.ficheiros main { min-height: 100vh; }
+/* Markdown renderizado (páxina do ficheiro) e ligazón para cambiar ao código. */
+.vista .cambiar-vista { margin: .4rem 0 0; text-align: right; font-size: .92em; }
+.markdown { margin-top: .4rem; padding: .2rem 1.2rem 1rem; border: var(--borde-fino); border-radius: 12px;
+  background: var(--campo); overflow-wrap: break-word; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: 1.2rem 0 .5rem; }
+.markdown h1 { font-size: 1.6rem; } .markdown h2 { font-size: 1.35rem; } .markdown h3 { font-size: 1.15rem; }
+/* As imaxes do documento van no texto, sen o marco das previsualizacións. */
+.vista .markdown img { display: inline; max-width: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; background: none; }
+.markdown pre { font-family: var(--mono); font-size: .9rem; padding: .7rem .9rem; overflow: auto;
+  border: 1px solid var(--code-borde); border-radius: 8px; background: var(--fondo-alt); }
+.markdown pre code { background: none; border: 0; padding: 0; }
+.markdown blockquote { margin: .6rem 0; padding: .1rem 0 .1rem 1rem; border-left: 4px solid var(--code-borde); color: var(--apagado); }
+.markdown table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: .6rem 0; }
+.markdown th, .markdown td { border: 1px solid var(--code-borde); padding: .3rem .6rem; text-align: left; }
+.markdown th { background: var(--fondo-alt); }
+.markdown hr { border: 0; border-top: var(--borde-fino); margin: 1.2rem 0; }
+.markdown li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2rem; }
+.markdown li > input[type=checkbox] { margin: 0 .4rem 0 0; }
+/* Editor con resaltado (editor.js): o <pre> coloreado debaixo, o textarea
+   enriba con texto transparente. As medidas cópiaas o JS do textarea. */
+.resaltado { position: relative; }
+.resaltado > pre { position: absolute; inset: 0; margin: 0; overflow: hidden; white-space: pre; pointer-events: none;
+  border-style: solid; border-color: transparent; color: var(--texto); }
+.resaltado > textarea { position: relative; background: transparent !important; color: transparent; caret-color: var(--texto); }
+.resaltado > textarea::selection { color: transparent; background: color-mix(in srgb, var(--cian) 45%, transparent); }
+.md-h, .md-a { color: var(--azul); }
+.md-code { color: var(--ok); }
+.md-q, .md-hr, .md-u { color: var(--apagado); }
+.md-l { color: var(--bad); }
+.md-b, .md-i { color: var(--warn); }

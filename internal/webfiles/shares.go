@@ -221,7 +221,7 @@ func (w *Web) publicGet(rw http.ResponseWriter, r *http.Request) {
 			w.opts.Shares.Seen(ctx, sh.ID)
 			p.File = &fileData{Name: path.Base(rel), Size: fi.Size(), ModTime: fi.ModTime(), Act: p.Token}
 			if sh.MaxDownloads == 0 {
-				w.fillPreview(p.File, fr, rel)
+				w.fillPreview(p.File, fr, rel, q.Has("fonte"))
 			} else {
 				p.File.Note = "Esta ligazón ten un número limitado de descargas: descarga o ficheiro para abrilo."
 			}
@@ -268,7 +268,7 @@ func (w *Web) publicGet(rw http.ResponseWriter, r *http.Request) {
 
 // fillPreview completa a previsualización dunha páxina de ficheiro (sen
 // edición).
-func (w *Web) fillPreview(fd *fileData, fr files.Resource, rel string) {
+func (w *Web) fillPreview(fd *fileData, fr files.Resource, rel string, source bool) {
 	t := view.Lookup(rel)
 	fd.Kind = kindNames[t.Kind]
 	inert(fd, t)
@@ -283,6 +283,9 @@ func (w *Web) fillPreview(fd *fileData, fr files.Resource, rel string) {
 		fd.Kind = ""
 	default:
 		fd.Text = view.ForEditor(b)
+		// Nas ligazóns públicas só se ve este ficheiro: as ligazóns e
+		// imaxes relativas quedan como texto.
+		w.markdown(fd, t, b, fd.Act, fd.Act+"?fonte=1", source, nil)
 	}
 }
 

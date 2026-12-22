@@ -43,6 +43,8 @@ type Type struct {
 	// Só se pode mostrar dentro dun <img> (que non fai caso da descarga),
 	// nunca abrilo directamente, e ata MaxInert.
 	Attachment bool
+	// Markdown: vese renderizado (Markdown), co código a un clic.
+	Markdown bool
 }
 
 // MaxInert é o tamaño máximo dos tipos Attachment (SVG) para mostralos:
@@ -110,10 +112,13 @@ func init() {
 	}
 	Register(".pdf", Type{Kind: PDF, MIME: "application/pdf"})
 	// Texto: ábrese inline como text/plain (non como o que sexa).
-	for _, ext := range strings.Fields(`.txt .text .md .markdown .csv .tsv .json .yaml .yml
+	for _, ext := range strings.Fields(`.txt .text .csv .tsv .json .yaml .yml
 		.toml .ini .cfg .conf .log .sh .bash .py .go .js .mjs .ts .css .sql .c .h .cpp .java
 		.rs .rb .php .pl .lua .tex .bib .srt .vtt .env .properties .gitignore .diff .patch .rst .org .adoc`) {
 		Register(ext, Type{Kind: Text, MIME: "text/plain; charset=utf-8", Editable: true})
+	}
+	for _, ext := range []string{".md", ".markdown"} {
+		Register(ext, Type{Kind: Text, MIME: "text/plain; charset=utf-8", Editable: true, Markdown: true})
 	}
 	// Linguaxes de marcas: vense e edítanse como texto no <pre> e no editor,
 	// pero o contido en bruto nunca se serve inline (executaría scripts).

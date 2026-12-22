@@ -3,6 +3,7 @@ package webfiles
 import (
 	"bytes"
 	"errors"
+	"html/template"
 	"io"
 	"log"
 	"mime"
@@ -45,9 +46,15 @@ type fileData struct {
 	Note     string // por que non se mostra
 	Editable bool
 	Inert    bool // só dentro dun <img>, sen ligazón para abrilo (SVG)
+	// Markdown: HTML renderizado (Kind "markdown") e as ligazóns para
+	// cambiar entre el e o código.
+	HTML        template.HTML
+	SourceURL   string
+	RenderedURL string
 }
 
 type editData struct {
+	Lang     string // resaltado no editor (editor.js): "markdown" ou ""
 	Content  string
 	Hash     string
 	Conflict bool // cambiou mentres se editaba
@@ -83,6 +90,7 @@ func (w *Web) fileView(rw http.ResponseWriter, r *http.Request, user string, res
 		default:
 			fd.Text = view.ForEditor(b)
 			fd.Editable = res.Write && t.Editable
+			w.markdown(fd, t, b, fd.Act+"?ver=1", fd.Act+"?ver=1&fonte=1", r.URL.Query().Has("fonte"), w.resolver(res, rel))
 		}
 	} else {
 		// SVG: vese como imaxe e edítase como texto (o editor comproba o
@@ -131,6 +139,64 @@ func (w *Web) raw(rw http.ResponseWriter, r *http.Request, fr files.Resource, re
 	http.ServeContent(rw, r, "", fi.ModTime(), f)
 }
 
+// editLang: linguaxe do resaltado no editor.
+func editLang(rel string) string {
+	if view.Lookup(rel).Markdown {
+		return "markdown"
+	}
+	return ""
+}
+
+// markdown mostra renderizado un texto Markdown (salvo se se pide o código,
+// source) e pon as ligazóns para cambiar entre as dúas vistas. Se falla,
+// queda o código.
+func (w *Web) markdown(fd *fileData, t view.Type, b []byte, rendered, sourceURL string, source bool, resolve view.Resolver) {
+	if !t.Markdown {
+		return
+	}
+	if source {
+		fd.RenderedURL = rendered
+		return
+	}
+	h, err := view.Markdown(view.TrimBOM(b), resolve)
+	if err != nil {
+		log.Printf("ficheiros: markdown de %s: %v", fd.Name, err)
+		return
+	}
+	fd.Kind, fd.HTML, fd.SourceURL = "markdown", h, sourceURL
+}
+
+// resolver traduce as ligazóns relativas dun Markdown do recurso res (no
+// ficheiro rel): imaxes ao seu contido (só tipos de imaxe), carpetas á
+// súa listaxe e ficheiros á súa páxina. As rutas que empezan por / son
+// desde a raíz do recurso; nunca se sae del.
+func (w *Web) resolver(res *accounts.Resource, rel string) view.Resolver {
+	dir := path.Dir("/" + rel)
+	return func(dest string, image bool) string {
+		target := dest
+		if !strings.HasPrefix(target, "/") {
+			target = path.Join(dir, target)
+		}
+		clean, err := files.CleanPath(strings.TrimPrefix(path.Clean("/"+target), "/"))
+		if err != nil {
+			return ""
+		}
+		if image {
+			if view.Lookup(clean).Kind != view.Image {
+				return ""
+			}
+			return link(res.ID, clean, false) + "?bruto=1"
+		}
+		if clean == "" {
+			return link(res.ID, "", true)
+		}
+		if fi, err := w.files.Stat(fres(res), clean); err == nil && fi.IsDir() {
+			return link(res.ID, clean, true)
+		}
+		return link(res.ID, clean, false) + "?ver=1"
+	}
+}
+
 // inert prepara a vista dos tipos que só se mostran nun <img> (SVG): sen
 // ligazón para abrilos e só ata view.MaxInert.
 func inert(fd *fileData, t view.Type) {
@@ -173,7 +239,7 @@ func (w *Web) editor(rw http.ResponseWriter, r *http.Request, user string, res *
 	}
 	p := w.newPage(r, user, res, rel, false)
 	p.File = &fileData{Name: path.Base(rel), Act: link(res.ID, rel, false)}
-	p.Edit = &editData{Content: view.ForEditor(b), Hash: files.Hash(b), New: r.URL.Query().Has("novo")}
+	p.Edit = &editData{Content: view.ForEditor(b), Hash: files.Hash(b), New: r.URL.Query().Has("novo"), Lang: editLang(rel)}
 	tmpl.Render(rw, http.StatusOK, "editor", p)
 }
 
@@ -232,7 +298,7 @@ func (w *Web) save(rw http.ResponseWriter, r *http.Request, user string, res *ac
 		log.Printf("ficheiros: %s: conflito ao gardar %s/%s", user, res.SyncthingID, rel)
 		p := w.newPage(r, user, res, rel, false)
 		p.File = &fileData{Name: path.Base(rel), Act: link(res.ID, rel, false)}
-		p.Edit = &editData{Content: strings.ReplaceAll(text, "\r\n", "\n"), Hash: base, Conflict: true}
+		p.Edit = &editData{Content: strings.ReplaceAll(text, "\r\n", "\n"), Hash: base, Conflict: true, Lang: editLang(rel)}
 		tmpl.Render(rw, http.StatusConflict, "editor", p)
 		return
 	}

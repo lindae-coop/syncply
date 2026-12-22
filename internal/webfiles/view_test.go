@@ -261,3 +261,58 @@ func TestGridAndThumbs(t *testing.T) {
 		t.Fatal("miniatura allea")
 	}
 }
+
+func TestMarkdownPage(t *testing.T) {
+	e := newEnv(t, 1<<20)
+	dir := filepath.Join(e.groups, "equipo")
+	os.WriteFile(filepath.Join(dir, "foto.png"), []byte("\x89PNG..."), 0o644)
+	os.WriteFile(filepath.Join(dir, "docs", "LEME.md"), []byte("\ufeff# Ola\n\n![f](../foto.png) [informe](informe.txt) [arriba](../) [raíz](/docs) [fóra](../../../../etc/passwd)\n\n<b>cru</b>\n"), 0o644)
+	a := e.login(t, "alice", "contrasinal-a")
+	root := resID(t, e, "alice", "equipo")
+	page := root + "docs/LEME.md"
+
+	b := a.get(page + "?ver=1").Body.String()
+	for _, want := range []string{
+		`<div class="markdown"><h1 id="md-ola">Ola</h1>`,
+		`<img src="` + root + `foto.png?bruto=1" alt="f">`,
+		`href="` + root + `docs/informe.txt?ver=1"`,
+		`href="` + root + `"`, `href="` + root + `docs/"`,
+		`href="` + root + `etc/passwd?ver=1"`, // non sae do recurso
+		`href="` + page + `?ver=1&amp;fonte=1">Ver o código`,
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("sen %q", want)
+		}
+	}
+	if strings.Contains(b, "<b>cru</b>") || strings.Contains(b, "\ufeff") {
+		t.Errorf("HTML en bruto ou BOM:\n%s", b)
+	}
+	// O código, coa ligazón de volta.
+	b = a.get(page + "?ver=1&fonte=1").Body.String()
+	if !strings.Contains(b, `<pre class="texto"># Ola`) || !strings.Contains(b, `href="`+page+`?ver=1">Ver formatado`) || strings.Contains(b, `class="markdown"`) {
+		t.Fatalf("código:\n%s", b)
+	}
+	// Editor: resaltado só para Markdown.
+	if b := a.get(page + "?editar=1").Body.String(); !strings.Contains(b, `data-resaltar="markdown"`) || !strings.Contains(b, `<script src="/static/editor.js" defer>`) {
+		t.Fatalf("editor md:\n%s", b)
+	}
+	if b := a.get(root + "docs/informe.txt?editar=1").Body.String(); strings.Contains(b, "data-resaltar") || strings.Contains(b, "editor.js") {
+		t.Fatal("resaltado nun .txt")
+	}
+	rec := a.get("/static/editor.js")
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(rec.Body.String(), "data-resaltar") {
+		t.Fatalf("editor.js: %d %v", rec.Code, rec.Header())
+	}
+
+	// Ligazón pública: renderizado, sen as ligazóns relativas.
+	p := a.share(page, url.Values{"dias": {"7"}})
+	anon := &client{t: t, h: e.h}
+	b = anon.get(p).Body.String()
+	if !strings.Contains(b, `<h1 id="md-ola">`) || strings.Contains(b, "foto.png") || strings.Contains(b, "informe.txt") ||
+		!strings.Contains(b, `href="`+p+`?fonte=1"`) {
+		t.Fatalf("pública:\n%s", b)
+	}
+	if b := anon.get(p + "?fonte=1").Body.String(); !strings.Contains(b, `<pre class="texto">`) {
+		t.Fatalf("pública, código:\n%s", b)
+	}
+}

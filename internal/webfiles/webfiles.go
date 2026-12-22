@@ -38,6 +38,11 @@ const transferTimeout = 2 * time.Hour
 //go:embed templates/*.html
 var templatesFS embed.FS
 
+// editorJS: resaltado de sintaxe no editor (mellora progresiva).
+//
+//go:embed static/editor.js
+var editorJS []byte
+
 var tmpl = webcore.MustParseTemplates(templatesFS, template.FuncMap{
 	"size": humanSize,
 	"add1": func(i int) int { return i + 1 },
@@ -84,6 +89,12 @@ func (w *Web) Register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET "+Prefix+"{id}/{path...}", w.get)
 	mux.HandleFunc("POST "+Prefix+"{id}/{path...}", w.post)
+	mux.HandleFunc("GET /static/editor.js", func(rw http.ResponseWriter, _ *http.Request) {
+		h := rw.Header()
+		h.Set("Content-Type", "text/javascript; charset=utf-8")
+		h.Set("Cache-Control", "public, max-age=3600")
+		rw.Write(editorJS)
+	})
 	if w.opts.Shares != nil {
 		w.registerShares(mux)
 	}

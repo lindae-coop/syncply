@@ -32,3 +32,6 @@ func Restyle(orig []byte, edited string) []byte {
 	}
 	return append(out, text...)
 }
+
+// TrimBOM quita a marca de orde de bytes UTF-8 do principio.
+func TrimBOM(b []byte) []byte { return bytes.TrimPrefix(b, bom) }
